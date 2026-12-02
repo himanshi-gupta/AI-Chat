@@ -5,19 +5,23 @@ import androidx.lifecycle.viewModelScope
 import com.google.firebase.Firebase
 import com.google.firebase.ai.ai
 import com.google.firebase.ai.type.GenerativeBackend
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
-import kotlin.coroutines.cancellation.CancellationException
+import kotlin.time.TimeSource
 
 data class ChatUiState(
     val prompt: String = "",
     val reply: String? = null,
     val tokenCount: Int? = null,
     val isLoading: Boolean = false,
-    val errorMessage: String? = null
+    val ttftMs: Long? = null,
+    val totalTimeMs: Long? = null,
+    val errorMessage: String? = null,
 )
 
 class ChatViewModel : ViewModel() {
@@ -27,7 +31,9 @@ class ChatViewModel : ViewModel() {
 
     private val generativeModel = Firebase.ai(
         backend = GenerativeBackend.googleAI()
-    ).generativeModel("gemini-3.5-flash-lite")
+    ).generativeModel("gemini-1.5-flash")
+
+    private var generateJob: Job? = null
 
     fun onPromptChanged(newPrompt: String) {
         _uiState.update { it.copy(prompt = newPrompt) }
@@ -35,43 +41,73 @@ class ChatViewModel : ViewModel() {
 
     fun sendPrompt() {
         val currentPrompt = _uiState.value.prompt.trim()
-        if (currentPrompt.isEmpty()) return
+        if (currentPrompt.isEmpty() || _uiState.value.isLoading) return
 
-        viewModelScope.launch {
+        generateJob?.cancel()
+        generateJob = viewModelScope.launch {
             _uiState.update {
                 it.copy(
                     isLoading = true,
                     errorMessage = null,
-                    reply = null,
-                    tokenCount = null
+                    reply = "",
+                    tokenCount = null,
+                    ttftMs = null,
+                    totalTimeMs = null
                 )
             }
+
+            val mark = TimeSource.Monotonic.markNow()
+            var measuredTtftMs: Long? = null
+
             try {
-                // Calculate token count before requesting generated response
+                // Step 1: Count tokens before streaming
                 val tokenResponse = generativeModel.countTokens(currentPrompt)
                 val totalTokens = tokenResponse.totalTokens
 
-                // Generate response text from Gemini
-                val response = generativeModel.generateContent(currentPrompt)
-                val responseText = response.text.orEmpty()
+                _uiState.update { it.copy(tokenCount = totalTokens) }
 
-                _uiState.update {
-                    it.copy(
-                        reply = responseText,
-                        tokenCount = totalTokens,
-                        isLoading = false
+                // Step 2: Stream content chunks from Gemini
+                var accumulatedReply = ""
+                generativeModel.generateContentStream(currentPrompt).collect { chunk ->
+                    if (measuredTtftMs == null) {
+                        measuredTtftMs = mark.elapsedNow().inWholeMilliseconds
+                    }
+                    accumulatedReply += chunk.text.orEmpty()
+                    val currentTotalMs = mark.elapsedNow().inWholeMilliseconds
+                    _uiState.update { state ->
+                        state.copy(
+                            reply = accumulatedReply,
+                            ttftMs = measuredTtftMs,
+                            totalTimeMs = currentTotalMs
+                        )
+                    }
+                }
+
+                val finalTotalMs = mark.elapsedNow().inWholeMilliseconds
+                _uiState.update { state ->
+                    state.copy(
+                        totalTimeMs = finalTotalMs
                     )
                 }
             } catch (e: CancellationException) {
                 throw e
             } catch (e: Exception) {
-                _uiState.update {
-                    it.copy(
-                        isLoading = false,
-                        errorMessage = e.localizedMessage ?: "Failed to generate content."
+                _uiState.update { state ->
+                    state.copy(
+                        errorMessage = e.message ?: "Failed to generate content."
                     )
+                }
+            } finally {
+                _uiState.update { state ->
+                    state.copy(isLoading = false)
                 }
             }
         }
+    }
+
+    fun cancelGeneration() {
+        generateJob?.cancel()
+        generateJob = null
+        _uiState.update { it.copy(isLoading = false) }
     }
 }

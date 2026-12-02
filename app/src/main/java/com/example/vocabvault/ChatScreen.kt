@@ -12,6 +12,7 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.Button
+import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.CircularProgressIndicator
@@ -30,6 +31,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.viewmodel.compose.viewModel
+import java.util.Locale
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -52,7 +54,7 @@ fun ChatScreen(
                 .padding(16.dp),
             verticalArrangement = Arrangement.SpaceBetween
         ) {
-            // Display reply, tokens, loading indicator, or error message
+            // Main response & status container
             Column(
                 modifier = Modifier
                     .weight(1f)
@@ -60,7 +62,7 @@ fun ChatScreen(
                     .verticalScroll(rememberScrollState()),
                 verticalArrangement = Arrangement.spacedBy(16.dp)
             ) {
-                if (uiState.isLoading) {
+                if (uiState.isLoading && uiState.reply.isNullOrEmpty()) {
                     Box(
                         modifier = Modifier
                             .fillMaxWidth()
@@ -73,7 +75,7 @@ fun ChatScreen(
                         ) {
                             CircularProgressIndicator()
                             Text(
-                                text = "Counting tokens & generating reply...",
+                                text = "Counting tokens & starting stream...",
                                 style = MaterialTheme.typography.bodyMedium
                             )
                         }
@@ -96,7 +98,7 @@ fun ChatScreen(
                     }
                 }
 
-                uiState.reply?.let { reply ->
+                uiState.reply?.takeIf { it.isNotEmpty() }?.let { reply ->
                     Card(
                         modifier = Modifier.fillMaxWidth()
                     ) {
@@ -127,11 +129,27 @@ fun ChatScreen(
                                     }
                                 }
                             }
+
                             HorizontalDivider()
+
                             Text(
                                 text = reply,
                                 style = MaterialTheme.typography.bodyLarge
                             )
+
+                            if (uiState.ttftMs != null || uiState.totalTimeMs != null) {
+                                val ttftStr = uiState.ttftMs?.let { "${it} ms" } ?: "-- ms"
+                                val totalStr = uiState.totalTimeMs?.let {
+                                    String.format(Locale.US, "%.2f s", it / 1000.0)
+                                } ?: "-- s"
+
+                                Text(
+                                    text = "TTFT: $ttftStr · Total: $totalStr",
+                                    style = MaterialTheme.typography.labelMedium,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                    modifier = Modifier.padding(top = 4.dp)
+                                )
+                            }
                         }
                     }
                 }
@@ -139,7 +157,7 @@ fun ChatScreen(
 
             Spacer(modifier = Modifier.height(16.dp))
 
-            // Prompt input row
+            // Input & Action controls
             Row(
                 modifier = Modifier.fillMaxWidth(),
                 verticalAlignment = Alignment.CenterVertically,
@@ -153,11 +171,22 @@ fun ChatScreen(
                     maxLines = 4,
                     enabled = !uiState.isLoading
                 )
-                Button(
-                    onClick = viewModel::sendPrompt,
-                    enabled = uiState.prompt.isNotBlank() && !uiState.isLoading
-                ) {
-                    Text("Send")
+                if (uiState.isLoading) {
+                    Button(
+                        onClick = viewModel::cancelGeneration,
+                        colors = ButtonDefaults.buttonColors(
+                            containerColor = MaterialTheme.colorScheme.error
+                        )
+                    ) {
+                        Text("Cancel")
+                    }
+                } else {
+                    Button(
+                        onClick = viewModel::sendPrompt,
+                        enabled = uiState.prompt.isNotBlank()
+                    ) {
+                        Text("Send")
+                    }
                 }
             }
         }
