@@ -31,7 +31,7 @@ class ChatViewModel : ViewModel() {
 
     private val generativeModel = Firebase.ai(
         backend = GenerativeBackend.googleAI()
-    ).generativeModel("gemini-1.5-flash")
+    ).generativeModel("gemini-3.5-flash-lite")
 
     private var generateJob: Job? = null
 
