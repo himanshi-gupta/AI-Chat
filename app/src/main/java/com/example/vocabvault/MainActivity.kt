@@ -63,6 +63,12 @@ fun MainContainer() {
                     icon = { Text("🎛️", style = MaterialTheme.typography.bodyMedium) },
                     label = { Text("Sampling", style = MaterialTheme.typography.labelSmall) }
                 )
+                NavigationBarItem(
+                    selected = selectedTab == 2,
+                    onClick = { selectedTab = 2 },
+                    icon = { Text("🔥", style = MaterialTheme.typography.bodyMedium) },
+                    label = { Text("Roast Code", style = MaterialTheme.typography.labelSmall) }
+                )
             }
         }
     ) { innerPadding ->
@@ -70,6 +76,7 @@ fun MainContainer() {
             when (selectedTab) {
                 0 -> ChatScreen()
                 1 -> SamplingPlaygroundScreen()
+                2 -> RoastMyCodeScreen()
             }
         }
     }
