@@ -12,6 +12,7 @@ import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
@@ -69,6 +70,7 @@ fun RoastMyCodeScreen(
     val context = LocalContext.current
 
     Scaffold(
+        contentWindowInsets = WindowInsets(0, 0, 0, 0),
         topBar = {
             Surface(
                 modifier = Modifier.fillMaxWidth(),
@@ -95,9 +97,9 @@ fun RoastMyCodeScreen(
             modifier = Modifier
                 .fillMaxSize()
                 .padding(innerPadding)
-                .padding(horizontal = 12.dp, vertical = 8.dp)
+                .padding(start = 12.dp, end = 12.dp, top = 6.dp, bottom = 2.dp)
                 .verticalScroll(rememberScrollState()),
-            verticalArrangement = Arrangement.spacedBy(10.dp)
+            verticalArrangement = Arrangement.spacedBy(8.dp)
         ) {
             // Style Selection FilterChips (Compact spacing)
             Row(
@@ -131,13 +133,13 @@ fun RoastMyCodeScreen(
                 )
             }
 
-            // Expanded Monospace Text Input Box (increased height for longer code)
+            // Expanded Monospace Text Input Box
             OutlinedTextField(
                 value = uiState.codeInput,
                 onValueChange = viewModel::onCodeChanged,
                 modifier = Modifier
                     .fillMaxWidth()
-                    .heightIn(min = 230.dp, max = 340.dp),
+                    .heightIn(min = 220.dp, max = 320.dp),
                 placeholder = { Text("Paste your Kotlin code here...") },
                 textStyle = TextStyle(fontFamily = FontFamily.Monospace, fontSize = 13.sp),
                 minLines = 8,
