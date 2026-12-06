@@ -90,7 +90,7 @@ data class MockInterviewUiState(
     val currentScreen: MockInterviewScreen = MockInterviewScreen.Setup,
     val selectedTopic: String = "Compose",
     val selectedLevel: String = "Mid",
-    val currentQuestionIndex: Int = 3,
+    val currentQuestionIndex: Int = 1,
     val totalQuestions: Int = 5,
     val tokenSummary: String = "1,240 tokens · $0.0009",
     val requestTokenFractions: List<Float> = listOf(0.2f, 0.4f, 0.65f, 0.85f, 0.5f),
@@ -116,23 +116,47 @@ fun MockInterviewerApp() {
                 uiState = uiState,
                 onTopicSelected = { uiState = uiState.copy(selectedTopic = it) },
                 onLevelSelected = { uiState = uiState.copy(selectedLevel = it) },
-                onStartClick = { uiState = uiState.copy(currentScreen = MockInterviewScreen.Interview) }
+                onStartClick = {
+                    val initialQuestion = InterviewMessage(
+                        id = System.currentTimeMillis().toString(),
+                        sender = MessageSender.INTERVIEWER,
+                        text = "Welcome to your ${uiState.selectedTopic} interview (${uiState.selectedLevel} level)! Question 1 of 5: What is the core principle behind ${uiState.selectedTopic} in Android development?",
+                        timestamp = "Just now"
+                    )
+                    uiState = uiState.copy(
+                        currentScreen = MockInterviewScreen.Interview,
+                        currentQuestionIndex = 1,
+                        messages = listOf(initialQuestion),
+                        tokenSummary = "320 tokens · $0.0002",
+                        requestTokenFractions = listOf(0.2f)
+                    )
+                }
             )
             MockInterviewScreen.Interview -> InterviewScreen(
                 uiState = uiState,
                 onAnswerChange = { uiState = uiState.copy(answerInput = it) },
                 onSendAnswer = {
                     if (uiState.answerInput.isNotBlank()) {
-                        val newMessage = InterviewMessage(
+                        val userMsg = InterviewMessage(
                             id = System.currentTimeMillis().toString(),
                             sender = MessageSender.USER,
                             text = uiState.answerInput.trim(),
-                            timestamp = "Now"
+                            timestamp = "Just now"
+                        )
+                        val nextQIndex = (uiState.currentQuestionIndex + 1).coerceAtMost(uiState.totalQuestions)
+                        val nextInterviewerMsg = InterviewMessage(
+                            id = (System.currentTimeMillis() + 1).toString(),
+                            sender = MessageSender.INTERVIEWER,
+                            text = "Question $nextQIndex of 5: Great point! Can you elaborate further on how you manage lifecycle and side effects in this context?",
+                            timestamp = "Just now"
                         )
                         uiState = uiState.copy(
-                            messages = uiState.messages + newMessage,
+                            messages = uiState.messages + userMsg + nextInterviewerMsg,
                             answerInput = "",
-                            isWaitingForResponse = true
+                            currentQuestionIndex = nextQIndex,
+                            isWaitingForResponse = false,
+                            tokenSummary = "${uiState.currentQuestionIndex * 410} tokens · $0.0008",
+                            requestTokenFractions = uiState.requestTokenFractions + (nextQIndex * 0.18f)
                         )
                     }
                 },
@@ -349,7 +373,7 @@ fun InterviewScreen(
 
     LaunchedEffect(uiState.messages.size, uiState.isWaitingForResponse) {
         if (uiState.messages.isNotEmpty()) {
-            listState.animateScrollToItem(uiState.messages.size)
+            listState.animateScrollToItem(uiState.messages.size - 1)
         }
     }
 
@@ -558,7 +582,7 @@ fun AnimatedTypingIndicator(modifier: Modifier = Modifier) {
     val dot2Alpha by infiniteTransition.animateFloat(
         initialValue = 0.2f, targetValue = 1f,
         animationSpec = infiniteRepeatable(tween(600, delayMillis = 200), repeatMode = RepeatMode.Reverse),
-        label = "dot2"
+        label = "dot3"
     )
     val dot3Alpha by infiniteTransition.animateFloat(
         initialValue = 0.2f, targetValue = 1f,
