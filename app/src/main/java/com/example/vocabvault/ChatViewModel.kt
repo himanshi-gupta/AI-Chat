@@ -1,9 +1,11 @@
 package com.example.vocabvault
 
-import androidx.lifecycle.ViewModel
+import android.app.Application
+import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
 import com.google.firebase.Firebase
 import com.google.firebase.ai.ai
+import com.google.firebase.ai.type.CountTokensResponse
 import com.google.firebase.ai.type.GenerativeBackend
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Job
@@ -24,14 +26,14 @@ data class ChatUiState(
     val errorMessage: String? = null,
 )
 
-class ChatViewModel : ViewModel() {
+class ChatViewModel(application: Application) : AndroidViewModel(application) {
 
     private val _uiState = MutableStateFlow(ChatUiState())
     val uiState: StateFlow<ChatUiState> = _uiState.asStateFlow()
 
-    private val generativeModel = Firebase.ai(
-        backend = GenerativeBackend.googleAI()
-    ).generativeModel("gemini-3.5-flash-lite")
+    private val generativeModel = safeModel(
+        Firebase.ai(backend = GenerativeBackend.googleAI()).generativeModel("gemini-3.5-flash-lite")
+    )
 
     private var generateJob: Job? = null
 
@@ -42,6 +44,16 @@ class ChatViewModel : ViewModel() {
     fun sendPrompt() {
         val currentPrompt = _uiState.value.prompt.trim()
         if (currentPrompt.isEmpty() || _uiState.value.isLoading) return
+
+        if (!isNetworkAvailable(getApplication())) {
+            _uiState.update {
+                it.copy(
+                    isLoading = false,
+                    errorMessage = AiError.NetworkOffline.message
+                )
+            }
+            return
+        }
 
         generateJob?.cancel()
         generateJob = viewModelScope.launch {
@@ -60,15 +72,17 @@ class ChatViewModel : ViewModel() {
             var measuredTtftMs: Long? = null
 
             try {
-                // Step 1: Count tokens before streaming
-                val tokenResponse = generativeModel.countTokens(currentPrompt)
+                // Step 1: Count tokens with retry
+                val tokenResponse = withRetry<CountTokensResponse> {
+                    generativeModel.countTokens(currentPrompt)
+                }
                 val totalTokens = tokenResponse.totalTokens
 
                 _uiState.update { it.copy(tokenCount = totalTokens) }
 
-                // Step 2: Stream content chunks from Gemini
+                // Step 2: Stream content with stream retry policy (retries only before text arrives)
                 var accumulatedReply = ""
-                generativeModel.generateContentStream(currentPrompt).collect { chunk ->
+                generativeModel.generateContentStreamWithRetry(currentPrompt) { chunk ->
                     if (measuredTtftMs == null) {
                         measuredTtftMs = mark.elapsedNow().inWholeMilliseconds
                     }
@@ -91,10 +105,11 @@ class ChatViewModel : ViewModel() {
                 }
             } catch (e: CancellationException) {
                 throw e
-            } catch (e: Exception) {
+            } catch (e: Throwable) {
+                val error = e.toAiError()
                 _uiState.update { state ->
                     state.copy(
-                        errorMessage = e.message ?: "Failed to generate content."
+                        errorMessage = error.message
                     )
                 }
             } finally {
@@ -103,6 +118,10 @@ class ChatViewModel : ViewModel() {
                 }
             }
         }
+    }
+
+    fun retry() {
+        sendPrompt()
     }
 
     fun cancelGeneration() {

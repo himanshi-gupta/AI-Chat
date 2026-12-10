@@ -18,18 +18,11 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import com.example.vocabvault.ui.theme.AIChatTheme
-import com.google.firebase.appcheck.FirebaseAppCheck
-import com.google.firebase.appcheck.debug.DebugAppCheckProviderFactory
 
 class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         enableEdgeToEdge()
-
-        FirebaseAppCheck.getInstance()
-            .installAppCheckProviderFactory(
-                DebugAppCheckProviderFactory.getInstance()
-            )
 
         setContent {
             AIChatTheme {

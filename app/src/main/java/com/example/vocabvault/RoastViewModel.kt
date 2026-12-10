@@ -1,8 +1,8 @@
 package com.example.vocabvault
 
-import androidx.lifecycle.ViewModel
+import android.app.Application
+import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
-import com.google.firebase.ai.GenerativeModel
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
@@ -26,14 +26,13 @@ data class RoastUiState(
     val errorMessage: String? = null
 )
 
-class RoastViewModel : ViewModel() {
+class RoastViewModel(application: Application) : AndroidViewModel(application) {
 
     private val _uiState = MutableStateFlow(RoastUiState())
     val uiState: StateFlow<RoastUiState> = _uiState.asStateFlow()
 
-    // Create each model once in the ViewModel and reuse it
-    private val models: Map<Style, GenerativeModel> = Style.entries.associateWith { style ->
-        modelFor(style)
+    private val safeModels: Map<Style, SafeModel> = Style.entries.associateWith { style ->
+        safeModel(modelFor(style))
     }
 
     private var roastJob: Job? = null
@@ -50,6 +49,16 @@ class RoastViewModel : ViewModel() {
         val code = _uiState.value.codeInput.trim()
         if (code.isEmpty() || _uiState.value.isRoasting) return
 
+        if (!isNetworkAvailable(getApplication())) {
+            _uiState.update {
+                it.copy(
+                    isRoasting = false,
+                    errorMessage = AiError.NetworkOffline.message
+                )
+            }
+            return
+        }
+
         roastJob?.cancel()
         roastJob = viewModelScope.launch {
             _uiState.update {
@@ -63,12 +72,12 @@ class RoastViewModel : ViewModel() {
 
             try {
                 val currentStyle = _uiState.value.selectedStyle
-                val model = models[currentStyle] ?: modelFor(currentStyle)
+                val model = safeModels[currentStyle] ?: safeModel(modelFor(currentStyle))
 
                 val prompt = "Here is my Kotlin code to roast:\n\n```kotlin\n$code\n```"
                 var accumulatedReply = ""
 
-                model.generateContentStream(prompt).collect { chunk ->
+                model.generateContentStreamWithRetry(prompt) { chunk ->
                     accumulatedReply += chunk.text.orEmpty()
                     val parsed = parseRoastOutput(accumulatedReply)
                     _uiState.update { state ->
@@ -86,16 +95,23 @@ class RoastViewModel : ViewModel() {
                     )
                 }
             } catch (e: CancellationException) {
-                _uiState.update { it.copy(isRoasting = false) }
-            } catch (e: Exception) {
+                throw e
+            } catch (e: Throwable) {
+                val error = e.toAiError()
                 _uiState.update {
                     it.copy(
                         isRoasting = false,
-                        errorMessage = e.localizedMessage ?: "Failed to roast code."
+                        errorMessage = error.message
                     )
                 }
+            } finally {
+                _uiState.update { it.copy(isRoasting = false) }
             }
         }
+    }
+
+    fun retry() {
+        roastCode()
     }
 }
 
