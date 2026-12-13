@@ -71,6 +71,12 @@ fun MainContainer() {
                     icon = { Text("👑", style = MaterialTheme.typography.bodyMedium) },
                     label = { Text("Crorepati", style = MaterialTheme.typography.labelSmall) }
                 )
+                NavigationBarItem(
+                    selected = selectedTab == 5,
+                    onClick = { selectedTab = 5 },
+                    icon = { Text("📱", style = MaterialTheme.typography.bodyMedium) },
+                    label = { Text("Device AI", style = MaterialTheme.typography.labelSmall) }
+                )
             }
         }
     ) { innerPadding ->
@@ -81,6 +87,7 @@ fun MainContainer() {
                 2 -> RoastMyCodeScreen()
                 3 -> MockInterviewerApp()
                 4 -> CrorepatiApp()
+                5 -> DeviceCapabilityScreen()
             }
         }
     }
