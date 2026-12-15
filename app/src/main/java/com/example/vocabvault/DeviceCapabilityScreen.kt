@@ -360,7 +360,7 @@ fun NanoBadge(status: NanoStatus) {
     val (badgeBg, badgeColor) = when (status) {
         NanoStatus.AVAILABLE -> Color(0xFFE8F5E9) to Color(0xFF2E7D32)
         NanoStatus.DOWNLOADABLE, NanoStatus.DOWNLOADING -> Color(0xFFFFF8E1) to Color(0xFFF57F17)
-        NanoStatus.UNAVAILABLE -> Color(0xFFF5F5F5) to Color(0xFF757575)
+        NanoStatus.UNAVAILABLE, NanoStatus.ERROR -> Color(0xFFF5F5F5) to Color(0xFF757575)
     }
 
     Surface(

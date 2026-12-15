@@ -53,7 +53,7 @@ class DeviceViewModel(application: Application) : AndroidViewModel(application) 
                 )
             }
 
-            val status = checkNano(context)
+            val status = checkNano()
 
             _uiState.update {
                 it.copy(

@@ -14,7 +14,7 @@ android {
 
     defaultConfig {
         applicationId = "com.example.vocabvault"
-        minSdk = 24
+        minSdk = 26
         targetSdk = 36
         versionCode = 1
         versionName = "1.0"
@@ -63,4 +63,5 @@ dependencies {
     implementation(platform(libs.firebase.ai))
     implementation(libs.google.firebase.ai)
     implementation(libs.firebase.appcheck.debug)
+    implementation(libs.genai.prompt)
 }

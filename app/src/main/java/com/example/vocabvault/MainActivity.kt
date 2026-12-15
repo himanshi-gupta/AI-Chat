@@ -5,11 +5,15 @@ import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
+import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.NavigationBar
-import androidx.compose.material3.NavigationBarItem
 import androidx.compose.material3.Scaffold
+import androidx.compose.material3.SecondaryScrollableTabRow
+import androidx.compose.material3.Surface
+import androidx.compose.material3.Tab
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
@@ -17,6 +21,8 @@ import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.unit.dp
 import com.example.vocabvault.ui.theme.AIChatTheme
 
 class MainActivity : ComponentActivity() {
@@ -32,51 +38,51 @@ class MainActivity : ComponentActivity() {
     }
 }
 
+data class TabItem(val title: String, val emoji: String)
+
+@OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun MainContainer() {
     var selectedTab by remember { mutableIntStateOf(0) }
 
+    val tabs = listOf(
+        TabItem("AI Chat", "💬"),
+        TabItem("Sampling", "🎛️"),
+        TabItem("Roast Code", "🔥"),
+        TabItem("Mock AI", "🎓"),
+        TabItem("Crorepati", "👑"),
+        TabItem("Device AI", "📱"),
+        TabItem("Summariser", "⚡")
+    )
+
     Scaffold(
         bottomBar = {
-            NavigationBar(
-                containerColor = MaterialTheme.colorScheme.surfaceContainer
+            Surface(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .navigationBarsPadding(),
+                color = MaterialTheme.colorScheme.surfaceContainer,
+                tonalElevation = 3.dp
             ) {
-                NavigationBarItem(
-                    selected = selectedTab == 0,
-                    onClick = { selectedTab = 0 },
-                    icon = { Text("💬", style = MaterialTheme.typography.bodyMedium) },
-                    label = { Text("AI Chat", style = MaterialTheme.typography.labelSmall) }
-                )
-                NavigationBarItem(
-                    selected = selectedTab == 1,
-                    onClick = { selectedTab = 1 },
-                    icon = { Text("🎛️", style = MaterialTheme.typography.bodyMedium) },
-                    label = { Text("Sampling", style = MaterialTheme.typography.labelSmall) }
-                )
-                NavigationBarItem(
-                    selected = selectedTab == 2,
-                    onClick = { selectedTab = 2 },
-                    icon = { Text("🔥", style = MaterialTheme.typography.bodyMedium) },
-                    label = { Text("Roast Code", style = MaterialTheme.typography.labelSmall) }
-                )
-                NavigationBarItem(
-                    selected = selectedTab == 3,
-                    onClick = { selectedTab = 3 },
-                    icon = { Text("🎓", style = MaterialTheme.typography.bodyMedium) },
-                    label = { Text("Mock AI", style = MaterialTheme.typography.labelSmall) }
-                )
-                NavigationBarItem(
-                    selected = selectedTab == 4,
-                    onClick = { selectedTab = 4 },
-                    icon = { Text("👑", style = MaterialTheme.typography.bodyMedium) },
-                    label = { Text("Crorepati", style = MaterialTheme.typography.labelSmall) }
-                )
-                NavigationBarItem(
-                    selected = selectedTab == 5,
-                    onClick = { selectedTab = 5 },
-                    icon = { Text("📱", style = MaterialTheme.typography.bodyMedium) },
-                    label = { Text("Device AI", style = MaterialTheme.typography.labelSmall) }
-                )
+                SecondaryScrollableTabRow(
+                    selectedTabIndex = selectedTab,
+                    edgePadding = 12.dp,
+                    containerColor = MaterialTheme.colorScheme.surfaceContainer
+                ) {
+                    tabs.forEachIndexed { index, tab ->
+                        Tab(
+                            selected = selectedTab == index,
+                            onClick = { selectedTab = index },
+                            text = {
+                                Text(
+                                    text = "${tab.emoji} ${tab.title}",
+                                    style = MaterialTheme.typography.labelMedium,
+                                    fontWeight = if (selectedTab == index) FontWeight.Bold else FontWeight.Normal
+                                )
+                            }
+                        )
+                    }
+                }
             }
         }
     ) { innerPadding ->
@@ -88,6 +94,7 @@ fun MainContainer() {
                 3 -> MockInterviewerApp()
                 4 -> CrorepatiApp()
                 5 -> DeviceCapabilityScreen()
+                6 -> OfflineSummarizerScreen()
             }
         }
     }
