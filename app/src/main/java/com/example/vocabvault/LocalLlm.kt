@@ -8,6 +8,9 @@ import com.google.ai.edge.litertlm.Conversation
 import com.google.ai.edge.litertlm.ConversationConfig
 import com.google.ai.edge.litertlm.Engine
 import com.google.ai.edge.litertlm.EngineConfig
+import com.google.ai.edge.litertlm.ExperimentalApi
+import com.google.ai.edge.litertlm.ExperimentalFlags
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.sync.Mutex
@@ -15,8 +18,13 @@ import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
 import java.io.File
 
-data class ReplyStats(val firstTokenMs: Long, val tokensPerSecond: Double?)
+data class ReplyStats(
+    val firstTokenMs: Long,
+    val decodedTokens: Int?,
+    val tokensPerSecond: Double?
+)
 
+@OptIn(ExperimentalApi::class)
 class LocalLlm(private val context: Context) {
     private val lock = Mutex()
     private var engine: Engine? = null
@@ -28,6 +36,7 @@ class LocalLlm(private val context: Context) {
         lock.withLock {
             val start = elapsedRealtime()
             require(modelFile.isFile && modelFile.length() > 0) { "Missing or empty model file" }
+            ExperimentalFlags.enableBenchmark = true
             for ((name, device) in listOf("GPU" to Backend.GPU(), "CPU" to Backend.CPU())) {
                 val candidate = Engine(EngineConfig(
                     modelPath = modelFile.path,
@@ -58,12 +67,11 @@ class LocalLlm(private val context: Context) {
             val session = chat ?: createChat(checkNotNull(engine)).also { chat = it }
             val start = elapsedRealtime()
             var first: Long? = null
-            var decodedChars = 0
             try {
                 session.sendMessageAsync(text).collect { message ->
                     val piece = message.toString()
                     if (piece.isNotEmpty()) {
-                        if (first == null) first = elapsedRealtime() else decodedChars += piece.length
+                        if (first == null) first = elapsedRealtime()
                         onPiece(piece)
                     }
                 }
@@ -71,10 +79,23 @@ class LocalLlm(private val context: Context) {
                 if (!kotlinx.coroutines.currentCoroutineContext().isActive) session.cancelProcess()
             }
             val firstTime = checkNotNull(first) { "Empty reply. Try starting a new chat." }
-            // Rough English estimate, excluding the wait for the first piece.
-            val decodeMs = elapsedRealtime() - firstTime
-            val speed = if (decodeMs > 0 && decodedChars > 0) decodedChars * 250.0 / decodeMs else null
-            ReplyStats(firstTime - start, speed)
+            // Keep user-visible latency separate from the runtime's decode throughput.
+            val benchmark = try {
+                session.getBenchmarkInfo()
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                android.util.Log.w("LocalLlm", "Benchmark unavailable", e)
+                null
+            }
+            val tokens = benchmark?.lastDecodeTokenCount?.takeIf { it > 0 }
+            ReplyStats(
+                firstTokenMs = firstTime - start,
+                decodedTokens = tokens,
+                tokensPerSecond = benchmark?.lastDecodeTokensPerSecond?.takeIf {
+                    tokens != null && it.isFinite() && it > 0
+                }
+            )
         }
     }
 

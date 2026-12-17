@@ -310,9 +310,13 @@ fun OnDeviceMessageItem(msg: ChatMessage) {
         if (!isUser && msg.stats != null) {
             val stats = msg.stats
             Text(
-                text = "First token ${stats.firstTokenMs} ms" + (stats.tokensPerSecond?.let {
-                    String.format(Locale.US, " · ≈ %.1f tokens/s", it)
-                } ?: ""),
+                text = buildString {
+                    append("First token ${stats.firstTokenMs} ms")
+                    stats.decodedTokens?.let { append(" · $it tokens") }
+                    stats.tokensPerSecond?.let {
+                        append(String.format(Locale.US, " · %.1f tokens/s", it))
+                    }
+                },
                 style = MaterialTheme.typography.labelSmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.7f),
                 fontWeight = FontWeight.Bold,

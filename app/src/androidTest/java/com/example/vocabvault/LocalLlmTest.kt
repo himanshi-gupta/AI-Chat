@@ -19,12 +19,14 @@ class LocalLlmTest {
             val loadMs = model.load(file)
             val reply = StringBuilder()
             val stats = withTimeout(90000L) {
-                model.sendMeasured("What is the capital of France? Answer in one word.") {
+                model.sendMeasured("What is the capital of France? Name the city and describe it in two sentences.") {
                     reply.append(it)
                 }
             }
             android.util.Log.i("GemmaTest", "${model.backend} ${loadMs}ms $stats $reply")
             assertTrue(reply.toString(), reply.contains("Paris", ignoreCase = true))
+            assertTrue("Missing decoded token count: $stats", (stats.decodedTokens ?: 0) > 0)
+            assertTrue("Missing decode speed: $stats", (stats.tokensPerSecond ?: 0.0) > 0)
             model.reset()
         } finally {
             model.close()
