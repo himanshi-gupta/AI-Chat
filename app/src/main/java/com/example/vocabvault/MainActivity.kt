@@ -5,6 +5,7 @@ import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.consumeWindowInsets
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
@@ -52,7 +53,8 @@ fun MainContainer() {
         TabItem("Mock AI", "🎓"),
         TabItem("Crorepati", "👑"),
         TabItem("Device AI", "📱"),
-        TabItem("Summariser", "⚡")
+        TabItem("Summariser", "⚡"),
+        TabItem("On-Device", "🤖")
     )
 
     Scaffold(
@@ -95,6 +97,10 @@ fun MainContainer() {
                 4 -> CrorepatiApp()
                 5 -> DeviceCapabilityScreen()
                 6 -> OfflineSummarizerScreen()
+                // Count the tab bar toward IME padding so the keyboard can cover it in place.
+                7 -> Box(Modifier.consumeWindowInsets(innerPadding)) {
+                    OnDeviceChatScreen()
+                }
             }
         }
     }

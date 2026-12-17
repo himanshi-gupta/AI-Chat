@@ -64,4 +64,5 @@ dependencies {
     implementation(libs.google.firebase.ai)
     implementation(libs.firebase.appcheck.debug)
     implementation(libs.genai.prompt)
+    implementation(libs.litertlm.android)
 }
