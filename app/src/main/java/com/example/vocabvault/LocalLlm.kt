@@ -10,6 +10,7 @@ import com.google.ai.edge.litertlm.Engine
 import com.google.ai.edge.litertlm.EngineConfig
 import com.google.ai.edge.litertlm.ExperimentalApi
 import com.google.ai.edge.litertlm.ExperimentalFlags
+import com.google.ai.edge.litertlm.SamplerConfig
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.isActive
@@ -25,19 +26,20 @@ data class ReplyStats(
 )
 
 @OptIn(ExperimentalApi::class)
-class LocalLlm(private val context: Context) {
+class LocalLlm(private val context: Context, private val benchmarkMode: Boolean = false) {
     private val lock = Mutex()
     private var engine: Engine? = null
     private var chat: Conversation? = null
     var backend = ""
         private set
 
-    suspend fun load(modelFile: File): Long = withContext(Dispatchers.IO) {
+    internal suspend fun load(modelFile: File, mode: BenchBackend = BenchBackend.AUTO): Long = withContext(Dispatchers.IO) {
         lock.withLock {
             val start = elapsedRealtime()
             require(modelFile.isFile && modelFile.length() > 0) { "Missing or empty model file" }
             ExperimentalFlags.enableBenchmark = true
-            for ((name, device) in listOf("GPU" to Backend.GPU(), "CPU" to Backend.CPU())) {
+            for (name in mode.attempts) {
+                val device = if (name == "GPU") Backend.GPU() else Backend.CPU()
                 val candidate = Engine(EngineConfig(
                     modelPath = modelFile.path,
                     backend = device,
@@ -51,7 +53,7 @@ class LocalLlm(private val context: Context) {
                     break
                 } catch (e: Exception) {
                     runCatching { candidate.close() }
-                    if (name == "CPU") throw e
+                    if (name == mode.attempts.last()) throw e
                 }
             }
             elapsedRealtime() - start
@@ -59,16 +61,19 @@ class LocalLlm(private val context: Context) {
     }
 
     private fun createChat(engine: Engine) = engine.createConversation(
-        ConversationConfig(systemInstruction = Contents.of("Answer clearly in at most five sentences."))
+        if (benchmarkMode) ConversationConfig(
+            systemInstruction = Contents.of("Answer briefly and exactly as asked."),
+            samplerConfig = SamplerConfig(topK = 1, topP = 1.0, temperature = 0.1)
+        ) else ConversationConfig(systemInstruction = Contents.of("Answer clearly in at most five sentences."))
     )
 
-    suspend fun sendMeasured(text: String, onPiece: (String) -> Unit) = withContext(Dispatchers.IO) {
+    suspend fun sendMeasured(text: String, limit: Int? = null, onPiece: (String) -> Unit) = withContext(Dispatchers.IO) {
         lock.withLock {
             val session = chat ?: createChat(checkNotNull(engine)).also { chat = it }
             val start = elapsedRealtime()
             var first: Long? = null
             try {
-                session.sendMessageAsync(text).collect { message ->
+                session.sendMessageAsync(text, maxOutputToken = limit).collect { message ->
                     val piece = message.toString()
                     if (piece.isNotEmpty()) {
                         if (first == null) first = elapsedRealtime()
@@ -111,7 +116,10 @@ class LocalLlm(private val context: Context) {
             try {
                 chat?.close()
             } finally {
-                engine?.close()
+                chat = null
+                val active = engine
+                engine = null
+                active?.close()
             }
         }
     }

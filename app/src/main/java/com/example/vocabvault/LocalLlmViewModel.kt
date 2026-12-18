@@ -67,7 +67,100 @@ class LocalLlmViewModel(application: Application) : AndroidViewModel(application
         }
     }
 
+    // Both tabs use this Activity-scoped ViewModel to avoid loading two engines.
+    private val _bench = MutableStateFlow(BenchState())
+    internal val bench = _bench.asStateFlow()
+    private var benchJob: Job? = null
+
+    fun refreshModels() {
+        if (_bench.value.progress != null) return
+        viewModelScope.launch {
+            _bench.update { it.copy(progress = "Scanning files") }
+            val files = withContext(Dispatchers.IO) {
+                getApplication<Application>().getExternalFilesDir(null)?.listFiles().orEmpty()
+                    .filter { it.isFile && it.extension.equals("litertlm", true) }
+                    .map { ModelFile(it, it.length()) }.sortedBy { it.bytes }
+            }
+            _bench.update {
+                if (it.files == files) it.copy(progress = null)
+                else BenchState(files = files, selected = files.toSet())
+            }
+        }
+    }
+
+    internal fun toggleModel(model: ModelFile) {
+        _bench.update {
+            val selected = if (model in it.selected) it.selected - model else it.selected + model
+            it.copy(selected = selected)
+        }
+    }
+
+    fun stopBench() {
+        if (benchJob?.isActive == true) {
+            _bench.update { it.copy(errors = it.errors + "Stopped. Only finished models are included.") }
+            benchJob?.cancel()
+        }
+    }
+
+    fun runBench() {
+        val state = _bench.value
+        val chat = _uiState.value
+        if (state.progress != null || state.selected.isEmpty() || chat.isStreaming ||
+            chat.loadState is ModelLoadState.Loading) return
+        _bench.update { it.copy(progress = "Preparing", started = android.os.SystemClock.elapsedRealtime(), vitals = null, errors = emptyList(), results = emptyList()) }
+        benchJob = viewModelScope.launch {
+            val run = coroutineContext[Job]!!
+            val monitor = launch(Dispatchers.IO) {
+                while (true) {
+                    val sample = readBenchVitals(getApplication())
+                    _bench.update { it.copy(vitals = sample) }
+                    if (sample.severe) {
+                        _bench.update { it.copy(errors = it.errors + "Stopped due to thermal stress. Let the phone cool before retrying.") }
+                        run.cancel()
+                        break
+                    }
+                    kotlinx.coroutines.delay(2000)
+                }
+            }
+            try {
+                if (chat.loadState is ModelLoadState.Loaded) {
+                    withContext(kotlinx.coroutines.NonCancellable) {
+                        localLlm.close()
+                        _uiState.value = OnDeviceChatUiState(inputText = chat.inputText)
+                    }
+                }
+                withContext(Dispatchers.Default) {
+                    for (model in state.files.filter { it in state.selected }) {
+                        try {
+                            val result = measureModel(getApplication(), model, BenchBackend.AUTO) { step ->
+                                _bench.update { it.copy(progress = model.file.name, step = step) }
+                            }
+                            _bench.update { it.copy(results = it.results + result) }
+                        } catch (e: CancellationException) {
+                            throw e
+                        } catch (e: OutOfMemoryError) {
+                            reportFailure(model, "Insufficient memory")
+                        } catch (e: Exception) {
+                            reportFailure(model, e.message ?: "Benchmark failed")
+                        }
+                    }
+                }
+            } finally {
+                monitor.cancel()
+                _bench.update { it.copy(progress = null, step = null, started = 0) }
+            }
+        }
+    }
+
+    private fun reportFailure(model: ModelFile, reason: String) {
+        _bench.update { it.copy(errors = it.errors + "${model.file.name} · $reason") }
+    }
+
     fun loadModel() {
+        if (_bench.value.progress != null) {
+            _uiState.update { it.copy(errorMessage = "Wait for Model Bench to finish.") }
+            return
+        }
         if (_uiState.value.loadState is ModelLoadState.Loading || _uiState.value.loadState is ModelLoadState.Loaded) return
 
         viewModelScope.launch {
@@ -105,6 +198,7 @@ class LocalLlmViewModel(application: Application) : AndroidViewModel(application
     }
 
     fun sendMessage() {
+        if (_bench.value.progress != null) return
         val prompt = _uiState.value.inputText.trim()
         if (prompt.isEmpty() || _uiState.value.isStreaming) return
 

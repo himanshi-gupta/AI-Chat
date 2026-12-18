@@ -54,7 +54,8 @@ fun MainContainer() {
         TabItem("Crorepati", "👑"),
         TabItem("Device AI", "📱"),
         TabItem("Summariser", "⚡"),
-        TabItem("On-Device", "🤖")
+        TabItem("On-Device", "🤖"),
+        TabItem("Model Bench", "📊")
     )
 
     Scaffold(
@@ -101,6 +102,7 @@ fun MainContainer() {
                 7 -> Box(Modifier.consumeWindowInsets(innerPadding)) {
                     OnDeviceChatScreen()
                 }
+                8 -> ModelBenchScreen()
             }
         }
     }
