@@ -67,6 +67,23 @@ class LocalLlm(private val context: Context, private val benchmarkMode: Boolean 
         ) else ConversationConfig(systemInstruction = Contents.of("Answer clearly in at most five sentences."))
     )
 
+    // Emit directly so the harness timestamps each piece before any benchmark bookkeeping.
+    internal fun harnessStream(prompt: String) = kotlinx.coroutines.flow.flow {
+        lock.withLock {
+            chat?.close()
+            chat = null
+            val session = checkNotNull(engine).createConversation(ConversationConfig(
+                samplerConfig = SamplerConfig(topK = 1, topP = 1.0, temperature = 0.1)
+            ))
+            chat = session
+            try {
+                session.sendMessageAsync(prompt, maxOutputToken = REPLY_LIMIT).collect { emit(it.toString()) }
+            } finally {
+                if (!kotlinx.coroutines.currentCoroutineContext().isActive) session.cancelProcess()
+            }
+        }
+    }
+
     suspend fun sendMeasured(text: String, limit: Int? = null, onPiece: (String) -> Unit) = withContext(Dispatchers.IO) {
         lock.withLock {
             val session = chat ?: createChat(checkNotNull(engine)).also { chat = it }

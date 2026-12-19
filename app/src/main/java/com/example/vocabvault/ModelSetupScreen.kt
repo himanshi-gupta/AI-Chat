@@ -110,7 +110,8 @@ fun ModelSetupScreen(onChat: () -> Unit, vm: ModelSetupViewModel = viewModel(),
     val wifi by vm.wifi.collectAsState()
     val ui by chat.uiState.collectAsState()
     val bench by chat.bench.collectAsState()
-    val busy = ui.isStreaming || ui.loadState is ModelLoadState.Loading || bench.progress != null
+    val harness by chat.harness.collectAsState()
+    val busy = harness.progress != null || ui.isStreaming || ui.loadState is ModelLoadState.Loading || bench.progress != null
     val context = LocalContext.current
     var denied by rememberSaveable { mutableStateOf(false) }
     var pending by rememberSaveable { mutableStateOf<String?>(null) }

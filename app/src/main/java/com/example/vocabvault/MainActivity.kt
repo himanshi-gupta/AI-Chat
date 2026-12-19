@@ -72,7 +72,8 @@ private fun MainContainer(selectedTab: Int, selectTab: (Int) -> Unit) {
         TabItem("Summariser", "⚡"),
         TabItem("On-Device", "🤖"),
         TabItem("Model Bench", "📊"),
-        TabItem("Model Setup", "📥")
+        TabItem("Model Setup", "📥"),
+        TabItem("Harness", "⏱️")
     )
 
     Scaffold(
@@ -120,6 +121,7 @@ private fun MainContainer(selectedTab: Int, selectTab: (Int) -> Unit) {
                     OnDeviceChatScreen(onSetup = { selectTab(MODEL_SETUP_TAB) })
                 }
                 8 -> ModelBenchScreen()
+                10 -> HarnessScreen(onSetup = { selectTab(MODEL_SETUP_TAB) })
                 MODEL_SETUP_TAB -> {
                     ModelSetupScreen(onChat = {
                         selectTab(7)

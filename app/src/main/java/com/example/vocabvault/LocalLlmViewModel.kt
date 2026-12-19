@@ -58,7 +58,7 @@ class LocalLlmViewModel(application: Application) : AndroidViewModel(application
 
     internal fun chooseModel(file: File) {
         val state = _uiState.value
-        if (state.isStreaming || state.loadState is ModelLoadState.Loading || _bench.value.progress != null) return
+        if (state.isStreaming || state.loadState is ModelLoadState.Loading || _bench.value.progress != null || harnessBusy) return
         if (!file.isFile) return
         val switching = selected.value != file
         if (!switching && state.loadState is ModelLoadState.Loaded) return
@@ -70,7 +70,7 @@ class LocalLlmViewModel(application: Application) : AndroidViewModel(application
 
     internal fun deleteModel(file: File, complete: (String?) -> Unit) {
         val state = _uiState.value
-        if (state.isStreaming || state.loadState is ModelLoadState.Loading || _bench.value.progress != null) return
+        if (state.isStreaming || state.loadState is ModelLoadState.Loading || _bench.value.progress != null || harnessBusy) return
         val app = getApplication<Application>()
         val spec = catalog.find { file == it.target(app) || file == it.part(app) }
         val current = selected.value == file
@@ -97,6 +97,66 @@ class LocalLlmViewModel(application: Application) : AndroidViewModel(application
     private val _bench = MutableStateFlow(BenchState())
     internal val bench = _bench.asStateFlow()
     private var benchJob: Job? = null
+
+    private val _tasks = MutableStateFlow(readTasks(application))
+    internal val tasks = _tasks.asStateFlow()
+    internal fun saveTasks(tasks: List<HarnessTask>) {
+        writeTasks(getApplication(), tasks)
+        _tasks.value = tasks
+    }
+
+    private val _harness = MutableStateFlow(HarnessState())
+    internal val harness = _harness.asStateFlow()
+    private val harnessBusy get() = harness.value.progress != null
+    private var harnessJob: Job? = null
+
+    internal fun stopHarness() {
+        harnessJob?.cancel()
+    }
+
+    internal fun runHarness(files: List<File>, cloud: Boolean, runs: Int) {
+        val chat = _uiState.value
+        if (harnessBusy || _bench.value.progress != null || chat.isStreaming ||
+            chat.loadState is ModelLoadState.Loading || runs !in 3..10 || (files.isEmpty() && !cloud)) return
+        val app = getApplication<Application>()
+        val previous = harness.value.sessions.take(5)
+        val activeTasks = tasks.value.filter { it.enabled }
+        var session = HarnessSession(activeTasks)
+        _harness.value = HarnessState("Preparing", listOf(session) + previous)
+        harnessJob = viewModelScope.launch {
+            var status = "Complete"
+            try {
+                if (files.isNotEmpty() && chat.loadState is ModelLoadState.Loaded) {
+                    withContext(kotlinx.coroutines.NonCancellable) {
+                        localLlm.close()
+                        _uiState.value = OnDeviceChatUiState(inputText = chat.inputText)
+                    }
+                }
+                withContext(Dispatchers.Default) {
+                    val engines = buildList<InferenceEngine> {
+                        files.forEach { add(DeviceEngine(app, it)) }
+                        if (cloud) add(CloudEngine())
+                    }
+                    val harnessRunner = app.inferenceHarness()
+                    engines.forEachIndexed { index, engine ->
+                        harnessRunner.run(listOf(engine), runs, progress = { step ->
+                            _harness.update { it.copy(progress = step) }
+                        }, publish = { report ->
+                            session = session.copy(reports = session.reports + (index to report))
+                            _harness.update { it.copy(sessions = listOf(session) + previous) }
+                        }, tasks = activeTasks)
+                    }
+                }
+            } catch (e: CancellationException) {
+                status = "Stopped"
+                throw e
+            } catch (e: Exception) {
+                status = "Interrupted · ${e.javaClass.simpleName}"
+            } finally {
+                _harness.value = HarnessState(sessions = listOf(session.copy(status = status)) + previous)
+            }
+        }
+    }
 
     fun refreshModels() {
         if (_bench.value.progress != null) return
@@ -134,7 +194,7 @@ class LocalLlmViewModel(application: Application) : AndroidViewModel(application
     fun runBench() {
         val state = _bench.value
         val chat = _uiState.value
-        if (state.progress != null || state.selected.isEmpty() || chat.isStreaming ||
+        if (harnessBusy || state.progress != null || state.selected.isEmpty() || chat.isStreaming ||
             chat.loadState is ModelLoadState.Loading) return
         _bench.update { it.copy(progress = "Preparing", started = android.os.SystemClock.elapsedRealtime(), vitals = null, errors = emptyList(), results = emptyList()) }
         benchJob = viewModelScope.launch {
@@ -187,8 +247,8 @@ class LocalLlmViewModel(application: Application) : AndroidViewModel(application
 
     fun loadModel() {
         val modelFile = selected.value ?: return
-        if (_bench.value.progress != null) {
-            _uiState.update { it.copy(errorMessage = "Wait for Model Bench to finish.") }
+        if (harnessBusy || _bench.value.progress != null) {
+            _uiState.update { it.copy(errorMessage = "Wait for the benchmark to finish.") }
             return
         }
         if (_uiState.value.loadState is ModelLoadState.Loading || _uiState.value.loadState is ModelLoadState.Loaded) return
@@ -229,7 +289,7 @@ class LocalLlmViewModel(application: Application) : AndroidViewModel(application
     }
 
     fun sendMessage() {
-        if (_bench.value.progress != null) return
+        if (harnessBusy || _bench.value.progress != null) return
         val prompt = _uiState.value.inputText.trim()
         if (prompt.isEmpty() || _uiState.value.isStreaming) return
 

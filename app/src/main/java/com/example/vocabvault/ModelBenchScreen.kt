@@ -33,6 +33,7 @@ fun ModelBenchScreen(vm: LocalLlmViewModel = viewModel()) {
     val state by vm.bench.collectAsState()
     val chat by vm.uiState.collectAsState()
     val context = LocalContext.current
+    val harness by vm.harness.collectAsState()
     val idle = state.progress == null
     val loaded = chat.loadState is ModelLoadState.Loaded
     LaunchedEffect(vm) { vm.refreshModels() }
@@ -77,8 +78,8 @@ fun ModelBenchScreen(vm: LocalLlmViewModel = viewModel()) {
                 }
             }
             if (idle) {
-                val busy = chat.isStreaming || chat.loadState is ModelLoadState.Loading
-                if (busy) Text("Wait for the on-device chat to finish.")
+                val busy = harness.progress != null || chat.isStreaming || chat.loadState is ModelLoadState.Loading
+                if (busy) Text("Wait for Chat or Harness to finish.")
                 else if (loaded) Text("Running the bench unloads the chat model and clears the current on-device conversation.")
                 Button(onClick = vm::runBench, enabled = !busy && state.selected.isNotEmpty(),
                     modifier = Modifier.fillMaxWidth()) {

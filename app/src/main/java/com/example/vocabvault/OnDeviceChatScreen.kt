@@ -58,6 +58,7 @@ fun OnDeviceChatScreen(
     val setup = viewModel<ModelSetupViewModel>()
     val library by setup.state.collectAsState()
     val selected by viewModel.selectedModel.collectAsState()
+    val harness by viewModel.harness.collectAsState()
     val bench by viewModel.bench.collectAsState()
     var expanded by remember { mutableStateOf(false) }
     val listState = rememberLazyListState()
@@ -93,7 +94,7 @@ fun OnDeviceChatScreen(
                         style = MaterialTheme.typography.titleMedium,
                         fontWeight = FontWeight.Bold
                     )
-                    TextButton(onClick = viewModel::newChat, enabled = !uiState.isStreaming && uiState.loadState is ModelLoadState.Loaded) {
+                    TextButton(onClick = viewModel::newChat, enabled = harness.progress == null && !uiState.isStreaming && uiState.loadState is ModelLoadState.Loaded) {
                         Text("New chat", style = MaterialTheme.typography.labelMedium, fontWeight = FontWeight.Bold)
                     }
                 }
@@ -112,7 +113,7 @@ fun OnDeviceChatScreen(
                 BoxWithConstraints(Modifier.fillMaxWidth()) {
                     val menuWidth = maxWidth
                     OutlinedButton(onClick = { expanded = true }, modifier = Modifier.fillMaxWidth().heightIn(min = 56.dp),
-                        enabled = !uiState.isStreaming && uiState.loadState !is ModelLoadState.Loading && bench.progress == null) {
+                        enabled = !uiState.isStreaming && uiState.loadState !is ModelLoadState.Loading && bench.progress == null && harness.progress == null) {
                         Text("${selected?.modelTitle() ?: "Choose model"}  ▾", style = MaterialTheme.typography.titleMedium)
                     }
                     DropdownMenu(modifier = Modifier.width(menuWidth), expanded = expanded, onDismissRequest = { expanded = false }) {
@@ -136,7 +137,8 @@ fun OnDeviceChatScreen(
                     }
                 }
             }
-            ModelStatusCard(
+            if (harness.progress != null) Text("Harness running · Chat paused")
+            else ModelStatusCard(
                 loadState = uiState.loadState,
                 onSetup = onSetup,
                 onLoadClick = viewModel::loadModel
@@ -199,7 +201,7 @@ fun OnDeviceChatScreen(
                 } else {
                     Button(
                         onClick = viewModel::sendMessage,
-                        enabled = uiState.inputText.isNotBlank() && uiState.loadState is ModelLoadState.Loaded
+                        enabled = harness.progress == null && uiState.inputText.isNotBlank() && uiState.loadState is ModelLoadState.Loaded
                     ) {
                         Text("Send")
                     }
