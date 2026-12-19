@@ -60,7 +60,7 @@ fun ModelBenchScreen(vm: LocalLlmViewModel = viewModel()) {
                         verticalAlignment = Alignment.CenterVertically
                     ) {
                         Checkbox(checked, null, enabled = idle)
-                        Text(model.file.name, Modifier.weight(1f).padding(horizontal = 8.dp), style = MaterialTheme.typography.bodyMedium)
+                        Text(model.file.modelTitle(), Modifier.weight(1f).padding(horizontal = 8.dp), style = MaterialTheme.typography.bodyMedium)
                         Text("${(model.bytes / 1e6).fmt()} MB", style = MaterialTheme.typography.bodySmall)
                     }
                 }
@@ -79,7 +79,7 @@ fun ModelBenchScreen(vm: LocalLlmViewModel = viewModel()) {
             if (idle) {
                 val busy = chat.isStreaming || chat.loadState is ModelLoadState.Loading
                 if (busy) Text("Wait for the on-device chat to finish.")
-                else if (loaded) Text("Running the bench unloads Gemma and clears the current on-device conversation.")
+                else if (loaded) Text("Running the bench unloads the chat model and clears the current on-device conversation.")
                 Button(onClick = vm::runBench, enabled = !busy && state.selected.isNotEmpty(),
                     modifier = Modifier.fillMaxWidth()) {
                     Text(if (loaded) "Clear chat and run bench" else "Run bench")
@@ -139,7 +139,7 @@ private fun BenchTable(results: List<BenchResult>, errors: List<String>) {
     // Keep full filenames and units in the clipboard report, but share units across columns here.
     val displayRows = rows.map { it.toMutableList() }
     results.forEachIndexed { i, result ->
-        displayRows[0][i + 1] = result.model.file.nameWithoutExtension
+        displayRows[0][i + 1] = result.model.file.modelTitle()
     }
     metrics.forEachIndexed { i, metric ->
         if (metric.unit.startsWith(" ")) {
@@ -198,7 +198,7 @@ private fun BenchTable(results: List<BenchResult>, errors: List<String>) {
         results.forEach { result ->
             var expanded by remember(result) { mutableStateOf(false) }
             TextButton(onClick = { expanded = !expanded }, modifier = Modifier.fillMaxWidth()) {
-                Text(result.model.file.nameWithoutExtension, Modifier.weight(1f))
+                Text(result.model.file.modelTitle(), Modifier.weight(1f))
                 Text(if (expanded) "Hide details" else "Review answers")
             }
             if (expanded) {

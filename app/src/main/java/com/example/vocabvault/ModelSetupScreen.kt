@@ -15,94 +15,131 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
-import androidx.compose.ui.platform.LocalUriHandler
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
 import androidx.lifecycle.viewmodel.compose.viewModel
 import androidx.work.*
+import java.io.File
 import java.util.concurrent.TimeUnit
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.*
 
-internal data class SetupState(
-    val status: String = "Looking for model…",
+internal data class DownloadRow(
+    val model: ModelSpec,
+    val file: File,
+    val status: String,
+    val done: Long,
     val ready: Boolean = false,
     val active: Boolean = false,
     val checking: Boolean = false,
-    val done: Long = 0,
-    val failed: Boolean = false,
-    val legacy: Boolean = false,
-    val scanned: Boolean = false
+    val failed: Boolean = false
 )
 
-class ModelSetupViewModel(app: Application) : AndroidViewModel(app) {
+internal data class LibraryState(
+    val rows: List<DownloadRow> = emptyList(),
+    val manual: List<File> = emptyList(),
+    val free: Long = 0
+) {
+    val installed = rows.filter { it.ready }.map { it.file } + manual
+}
+
+class ModelSetupViewModel(private val app: Application) : AndroidViewModel(app) {
     private val work = WorkManager.getInstance(app)
     private val prefs = app.getSharedPreferences("setup", 0)
     internal val wifi = MutableStateFlow(prefs.getBoolean("wifi", true))
     private val refresh = MutableStateFlow(0)
-    internal val state = combine(work.getWorkInfosForUniqueWorkFlow(DOWNLOAD_WORK), wifi, refresh) {
-            infos, unmetered, _ ->
-        val info = infos.firstOrNull { !it.state.isFinished } ?: infos.firstOrNull()
-        val done = app.partialModel().length()
-        val legacy = app.legacyModel()?.isFile == true
-        val base = SetupState(if (legacy) "Manual model available" else "Not downloaded", legacy = legacy, scanned = true, done = done)
-        when {
-            app.downloadedModel().isFile -> base.copy(status = "Ready · SHA-256 verified", ready = true)
-            info?.state == WorkInfo.State.RUNNING -> {
-                val checking = info.progress.getBoolean("checking", false)
-                val bytes = info.progress.getLong("done", done)
-                base.copy(status = if (checking) "Checking file…" else downloadLabel(bytes),
-                    active = true, checking = checking, done = bytes)
-            }
-            info != null && !info.state.isFinished -> base.copy(active = true,
-                status = when {
-                    info.runAttemptCount > 0 -> "Interrupted · waiting to retry"
-                    unmetered -> "Waiting for unmetered Wi-Fi, storage or Android scheduling"
-                    else -> "Waiting for network, storage or Android scheduling"
+    private val jobs = catalog.map { work.getWorkInfosForUniqueWorkFlow(it.workName) }
+    internal val state = combine(combine(jobs) { it.toList() }, wifi, refresh) { lists, unmetered, _ ->
+        val rows = catalog.mapIndexed { index, model ->
+            val infos = lists[index]
+            val info = infos.firstOrNull { !it.state.isFinished } ?: infos.firstOrNull()
+            val target = model.target(app)
+            val done = model.part(app).length()
+            val row = DownloadRow(model, target, "Not downloaded", done)
+            when {
+                target.isFile && target.length() == model.bytes ->
+                    row.copy(status = "Installed · Verified", ready = true)
+                info?.state == WorkInfo.State.RUNNING -> {
+                    val checking = info.progress.getBoolean("checking", false)
+                    row.copy(status = if (checking) "Verifying…" else model.progress(done),
+                        active = true, checking = checking)
+                }
+                info != null && !info.state.isFinished -> row.copy(active = true, status = when {
+                    info.runAttemptCount > 0 -> "Waiting to retry"
+                    unmetered -> "Queued · Needs unmetered internet and storage"
+                    else -> "Queued · Needs internet and storage"
                 })
-            info?.state == WorkInfo.State.FAILED -> base.copy(failed = true,
-                status = info.outputData.getString("error") ?: "Download failed")
-            done > 0 -> base.copy(status = "Paused · ${downloadLabel(done)} saved")
-            else -> base
+                info?.state == WorkInfo.State.FAILED -> row.copy(failed = true,
+                    status = info.outputData.getString("error") ?: "Download failed")
+                done > 0 -> row.copy(status = "Paused · ${model.progress(done)}")
+                else -> row
+            }
         }
-    }.flowOn(Dispatchers.IO).stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), SetupState())
+        LibraryState(rows, app.manualModels(), app.noBackupFilesDir.usableSpace)
+    }.flowOn(Dispatchers.IO).stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), LibraryState())
 
     fun rescan() { refresh.value++ }
 
     fun setWifi(value: Boolean) {
         wifi.value = value
         prefs.edit().putBoolean("wifi", value).apply()
-        if (state.value.active) start(true)
+        state.value.rows.filter { it.active && !it.checking }.forEach { start(it.model, true) }
     }
 
-    fun start(replace: Boolean = false) {
+    internal fun start(model: ModelSpec, replace: Boolean = false) {
         val request = OneTimeWorkRequestBuilder<ModelDownloadWorker>()
+            .setInputData(workDataOf("model" to model.id))
             .setConstraints(Constraints.Builder()
                 .setRequiredNetworkType(if (wifi.value) NetworkType.UNMETERED else NetworkType.CONNECTED)
                 .setRequiresStorageNotLow(true).build())
             .setBackoffCriteria(BackoffPolicy.EXPONENTIAL, 30, TimeUnit.SECONDS)
             .build()
-        work.enqueueUniqueWork(DOWNLOAD_WORK,
+        work.enqueueUniqueWork(model.workName,
             if (replace) ExistingWorkPolicy.REPLACE else ExistingWorkPolicy.KEEP, request)
     }
 
-    fun cancel() { work.cancelUniqueWork(DOWNLOAD_WORK) }
+    internal fun pause(model: ModelSpec) { work.cancelUniqueWork(model.workName) }
 }
 
 @Composable
-fun ModelSetupScreen(onChat: () -> Unit, vm: ModelSetupViewModel = viewModel()) {
+fun ModelSetupScreen(onChat: () -> Unit, vm: ModelSetupViewModel = viewModel(),
+                     chat: LocalLlmViewModel = viewModel()) {
     val state by vm.state.collectAsState()
     val wifi by vm.wifi.collectAsState()
+    val ui by chat.uiState.collectAsState()
+    val bench by chat.bench.collectAsState()
+    val busy = ui.isStreaming || ui.loadState is ModelLoadState.Loading || bench.progress != null
     val context = LocalContext.current
-    val links = LocalUriHandler.current
     var denied by rememberSaveable { mutableStateOf(false) }
+    var pending by rememberSaveable { mutableStateOf<String?>(null) }
+    var deleting by remember { mutableStateOf<File?>(null) }
+    var error by remember { mutableStateOf<String?>(null) }
     val permission = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) {
         denied = !it
-        vm.start()
+        catalog.find { model -> model.id == pending }?.let { model -> vm.start(model) }
+        pending = null
     }
     LaunchedEffect(vm) { vm.rescan() }
+    fun open(file: File) {
+        chat.chooseModel(file)
+        onChat()
+    }
+    deleting?.let { file ->
+        AlertDialog(onDismissRequest = { deleting = null },
+            title = { Text("Delete model file?") },
+            text = { Text("${file.name}\n\nFree ${file.length()/1_000_000} MB. Deleting the current model also clears its chat.") },
+            confirmButton = {
+                TextButton(enabled = !busy, onClick = {
+                    deleting = null
+                    chat.deleteModel(file) { message ->
+                        error = message
+                        vm.rescan()
+                    }
+                }) { Text("Delete", color = MaterialTheme.colorScheme.error) }
+            }, dismissButton = { TextButton(onClick = { deleting = null }) { Text("Keep") } })
+    }
     Column {
         Surface(Modifier.fillMaxWidth(), tonalElevation = 2.dp) {
             Row(Modifier.height(44.dp).padding(horizontal = 16.dp), verticalAlignment = Alignment.CenterVertically) {
@@ -110,53 +147,74 @@ fun ModelSetupScreen(onChat: () -> Unit, vm: ModelSetupViewModel = viewModel()) 
             }
         }
         Column(Modifier.verticalScroll(rememberScrollState()).padding(16.dp),
-            verticalArrangement = Arrangement.spacedBy(12.dp)) {
-            Text("Gemma 3 1B · INT4", style = MaterialTheme.typography.headlineSmall)
-            Text("584 MB · Stored privately on this phone for offline chat.")
-            OutlinedCard(Modifier.fillMaxWidth()) {
-                Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                    Text(state.status, fontWeight = FontWeight.Bold,
-                        color = if (state.failed) MaterialTheme.colorScheme.error else LocalContentColor.current)
-                    if (state.checking) LinearProgressIndicator(Modifier.fillMaxWidth())
-                    else if (!state.ready && (state.active || state.done > 0)) {
-                        LinearProgressIndicator(progress = { (state.done.toFloat() / MODEL_BYTES).coerceIn(0f, 1f) },
-                            modifier = Modifier.fillMaxWidth())
+            verticalArrangement = Arrangement.spacedBy(10.dp)) {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Column(Modifier.weight(1f)) {
+                    Text("Unmetered networks only", fontWeight = FontWeight.SemiBold)
+                    Text(if (wifi) "Usually Wi-Fi" else "Mobile data may be used", style = MaterialTheme.typography.bodySmall)
+                }
+                Switch(wifi, onCheckedChange = vm::setWifi)
+            }
+            if (state.rows.isEmpty()) LinearProgressIndicator(Modifier.fillMaxWidth())
+            else Text("${state.installed.size} installed  ·  ${state.free / 1_000_000} MB available",
+                style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.primary)
+            if (denied) Text("Notifications are off. Track downloads here.")
+            if (busy) Text("Finish the active chat response, model load or benchmark to switch or delete.")
+            if (ui.messages.isNotEmpty()) Text("Switching models starts a new chat.", style = MaterialTheme.typography.bodySmall)
+            error?.let { Text(it, color = MaterialTheme.colorScheme.error) }
+            state.rows.forEach { row ->
+                val model = row.model
+                ModelCard(model.title, model.bytes, row.status, row.failed,
+                    if (row.active || row.done > 0) row.done else null, row.checking) {
+                    if (!row.active && (row.ready || row.done > 0)) {
+                        TextButton(enabled = !busy, onClick = {
+                            deleting = if (row.ready) row.file else model.part(context)
+                        }) { Text("Delete") }
                     }
-                    if (state.ready) {
-                        Button(onClick = onChat, modifier = Modifier.fillMaxWidth()) { Text("Start chatting") }
-                    } else if (state.scanned) {
-                        if (state.legacy && !state.active) {
-                            Text("You already have a manually installed model. Downloading adds a separate verified copy.")
-                            OutlinedButton(onClick = onChat) { Text("Use existing model") }
-                        }
-                        Row(verticalAlignment = Alignment.CenterVertically) {
-                            Text("Wi-Fi only (unmetered)", Modifier.weight(1f))
-                            Switch(wifi, onCheckedChange = vm::setWifi, enabled = !state.checking)
-                        }
-                        if (!wifi) Text("Mobile data may be used.")
-                        if (state.active) {
-                            OutlinedButton(onClick = vm::cancel) { Text("Cancel and keep progress") }
-                        } else {
-                            Button(onClick = {
-                                if (!denied && Build.VERSION.SDK_INT >= 33 &&
-                                    context.checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED)
-                                    permission.launch(Manifest.permission.POST_NOTIFICATIONS)
-                                else vm.start()
-                            }, modifier = Modifier.fillMaxWidth()) {
-                                Text(when {
-                                    state.failed -> "Try again"
-                                    state.done > 0 -> "Resume download"
-                                    else -> "Download model"
-                                })
-                            }
-                        }
-                        if (denied) Text("Notifications are off. You can track progress here.")
+                    when {
+                        row.ready -> Button(enabled = !busy, onClick = { open(row.file) }) { Text("Chat") }
+                        row.checking -> Unit
+                        row.active -> OutlinedButton(onClick = { vm.pause(model) }) { Text("Pause") }
+                        else -> Button(enabled = pending == null, onClick = {
+                            if (!denied && Build.VERSION.SDK_INT >= 33 &&
+                                context.checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED) {
+                                pending = model.id
+                                permission.launch(Manifest.permission.POST_NOTIFICATIONS)
+                            } else vm.start(model)
+                        }) { Text(if (row.failed) "Retry" else if (row.done > 0) "Resume" else "Download") }
                     }
                 }
             }
-            Text("Source: On-device community mirror on Hugging Face. The app checks the file against the LiteRT Community SHA-256 before installation.",
+            if (state.manual.isNotEmpty()) Text("Manual installs", fontWeight = FontWeight.Bold)
+            state.manual.forEach { file ->
+                ModelCard(file.modelTitle(), file.length(), "On this device") {
+                    TextButton(enabled = !busy, onClick = { deleting = file }) { Text("Delete") }
+                    Button(enabled = !busy, onClick = { open(file) }) { Text("Chat") }
+                }
+            }
+            Text("Downloads from Hugging Face are checked with SHA-256 before installation.",
                 style = MaterialTheme.typography.bodySmall)
-            TextButton(onClick = { links.openUri("https://ai.google.dev/gemma/terms") }) { Text("Gemma terms of use") }
+        }
+    }
+}
+
+@Composable
+private fun ModelCard(title: String, bytes: Long, status: String, failed: Boolean = false,
+                      done: Long? = null, checking: Boolean = false, actions: @Composable RowScope.() -> Unit) {
+    OutlinedCard(Modifier.fillMaxWidth()) {
+        Column(Modifier.padding(horizontal = 14.dp, vertical = 10.dp)) {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Text(title, Modifier.weight(1f), fontWeight = FontWeight.Bold)
+                Text("${bytes / 1_000_000} MB", style = MaterialTheme.typography.labelMedium)
+            }
+            if (checking) LinearProgressIndicator(Modifier.fillMaxWidth().padding(top = 8.dp))
+            else if (done != null) LinearProgressIndicator(progress = { (done.toFloat() / bytes).coerceIn(0f, 1f) },
+                modifier = Modifier.fillMaxWidth().padding(top = 8.dp))
+            if (failed) Text(status, color = MaterialTheme.colorScheme.error)
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Text(if (failed) "" else status, Modifier.weight(1f), style = MaterialTheme.typography.bodySmall)
+                actions()
+            }
         }
     }
 }

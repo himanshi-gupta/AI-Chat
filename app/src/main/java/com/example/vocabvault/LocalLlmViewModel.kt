@@ -1,6 +1,8 @@
 package com.example.vocabvault
 
 import android.app.Application
+import java.io.File
+import kotlinx.coroutines.sync.withLock
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
 import kotlinx.coroutines.CancellationException
@@ -43,15 +45,50 @@ class LocalLlmViewModel(application: Application) : AndroidViewModel(application
 
     private val localLlm = LocalLlm(application)
     private var streamJob: Job? = null
-    private val modelFile get() = getApplication<Application>().chatModel()
+    private val selected = MutableStateFlow<File?>(null)
+    internal val selectedModel = selected.asStateFlow()
+    private val preference = application.getSharedPreferences("setup", 0)
 
-    fun checkModelFile() {
-        val available = modelFile.isFile
-        _uiState.update { state ->
-            when (state.loadState) {
-                ModelLoadState.NotLoaded, ModelLoadState.MissingFile ->
-                    state.copy(loadState = if (available) ModelLoadState.NotLoaded else ModelLoadState.MissingFile)
-                else -> state
+    internal fun syncModels(files: List<File>) {
+        if (_uiState.value.loadState is ModelLoadState.Loading || _uiState.value.loadState is ModelLoadState.Loaded) return
+        val preferred = preference.getString("selected", null)
+        selected.value = files.find { it.path == preferred } ?: files.firstOrNull()
+        _uiState.update { it.copy(loadState = if (selected.value == null) ModelLoadState.MissingFile else ModelLoadState.NotLoaded) }
+    }
+
+    internal fun chooseModel(file: File) {
+        val state = _uiState.value
+        if (state.isStreaming || state.loadState is ModelLoadState.Loading || _bench.value.progress != null) return
+        if (!file.isFile) return
+        val switching = selected.value != file
+        if (!switching && state.loadState is ModelLoadState.Loaded) return
+        selected.value = file
+        preference.edit().putString("selected", file.path).apply()
+        if (switching) _uiState.value = OnDeviceChatUiState(inputText = state.inputText)
+        loadModel()
+    }
+
+    internal fun deleteModel(file: File, complete: (String?) -> Unit) {
+        val state = _uiState.value
+        if (state.isStreaming || state.loadState is ModelLoadState.Loading || _bench.value.progress != null) return
+        val app = getApplication<Application>()
+        val spec = catalog.find { file == it.target(app) || file == it.part(app) }
+        val current = selected.value == file
+        _uiState.value = state.copy(loadState = ModelLoadState.Loading)
+        viewModelScope.launch {
+            try {
+                if (current) localLlm.close()
+                val deleted = withContext(Dispatchers.IO) {
+                    if (spec != null) spec.lock.withLock { file.delete() }
+                    else file in app.manualModels() && file.delete()
+                }
+                if (current && deleted) {
+                    preference.edit().remove("selected").apply()
+                    selected.value = null
+                }
+                complete(if (deleted) null else "Could not delete ${file.name}.")
+            } finally {
+                _uiState.value = if (current) OnDeviceChatUiState(inputText = state.inputText) else state
             }
         }
     }
@@ -67,9 +104,9 @@ class LocalLlmViewModel(application: Application) : AndroidViewModel(application
             _bench.update { it.copy(progress = "Scanning files") }
             val files = withContext(Dispatchers.IO) {
                 val app = getApplication<Application>()
-                val installed = app.downloadedModel().takeIf { it.isFile }
-                val external = app.getExternalFilesDir(null)?.listFiles().orEmpty().toList()
-                (external + listOfNotNull(installed))
+                val installed = catalog.map { it.target(app) }
+                val external = app.manualModels()
+                (external + installed)
                     .filter { it.isFile && it.extension.equals("litertlm", true) }
                     .map { ModelFile(it, it.length()) }.sortedBy { it.bytes }
             }
@@ -149,6 +186,7 @@ class LocalLlmViewModel(application: Application) : AndroidViewModel(application
     }
 
     fun loadModel() {
+        val modelFile = selected.value ?: return
         if (_bench.value.progress != null) {
             _uiState.update { it.copy(errorMessage = "Wait for Model Bench to finish.") }
             return
@@ -162,6 +200,7 @@ class LocalLlmViewModel(application: Application) : AndroidViewModel(application
 
             try {
                 val loadTime = withContext(Dispatchers.IO) {
+                    localLlm.close()
                     localLlm.load(modelFile)
                 }
                 _uiState.update {

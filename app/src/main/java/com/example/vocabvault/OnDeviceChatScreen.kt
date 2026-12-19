@@ -3,6 +3,9 @@ package com.example.vocabvault
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -17,6 +20,8 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material3.DropdownMenu
+import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Card
@@ -33,6 +38,9 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
@@ -47,8 +55,16 @@ fun OnDeviceChatScreen(
     viewModel: LocalLlmViewModel = viewModel()
 ) {
     val uiState by viewModel.uiState.collectAsState()
+    val setup = viewModel<ModelSetupViewModel>()
+    val library by setup.state.collectAsState()
+    val selected by viewModel.selectedModel.collectAsState()
+    val bench by viewModel.bench.collectAsState()
+    var expanded by remember { mutableStateOf(false) }
     val listState = rememberLazyListState()
-    LaunchedEffect(viewModel) { viewModel.checkModelFile() }
+    LaunchedEffect(setup) { setup.rescan() }
+    LaunchedEffect(library.installed, uiState.loadState) {
+        if (library.rows.isNotEmpty()) viewModel.syncModels(library.installed)
+    }
 
     LaunchedEffect(uiState.messages.size, uiState.isStreaming) {
         if (uiState.messages.isNotEmpty()) {
@@ -73,7 +89,7 @@ fun OnDeviceChatScreen(
                     verticalAlignment = Alignment.CenterVertically
                 ) {
                     Text(
-                        text = "🤖 On-Device Gemma Chat",
+                        text = "🤖 On-Device Chat",
                         style = MaterialTheme.typography.titleMedium,
                         fontWeight = FontWeight.Bold
                     )
@@ -92,7 +108,34 @@ fun OnDeviceChatScreen(
                 .padding(12.dp),
             verticalArrangement = Arrangement.spacedBy(10.dp)
         ) {
-            // Top Model Status Card
+            if (library.installed.isNotEmpty()) {
+                BoxWithConstraints(Modifier.fillMaxWidth()) {
+                    val menuWidth = maxWidth
+                    OutlinedButton(onClick = { expanded = true }, modifier = Modifier.fillMaxWidth().heightIn(min = 56.dp),
+                        enabled = !uiState.isStreaming && uiState.loadState !is ModelLoadState.Loading && bench.progress == null) {
+                        Text("${selected?.modelTitle() ?: "Choose model"}  ▾", style = MaterialTheme.typography.titleMedium)
+                    }
+                    DropdownMenu(modifier = Modifier.width(menuWidth), expanded = expanded, onDismissRequest = { expanded = false }) {
+                        if (uiState.messages.isNotEmpty()) {
+                            Text("Switching starts a new chat", Modifier.padding(16.dp), style = MaterialTheme.typography.bodyMedium)
+                        }
+                        library.installed.forEach { file ->
+                            DropdownMenuItem(modifier = Modifier.heightIn(min = 56.dp),
+                                text = { Text(file.modelTitle(), style = MaterialTheme.typography.titleMedium) },
+                                trailingIcon = { if (file == selected) Text("✓", color = MaterialTheme.colorScheme.primary) },
+                                onClick = {
+                                expanded = false
+                                viewModel.chooseModel(file)
+                            })
+                        }
+                        DropdownMenuItem(modifier = Modifier.heightIn(min = 56.dp),
+                            text = { Text("Manage models", style = MaterialTheme.typography.titleMedium) }, onClick = {
+                            expanded = false
+                            onSetup()
+                        })
+                    }
+                }
+            }
             ModelStatusCard(
                 loadState = uiState.loadState,
                 onSetup = onSetup,
@@ -139,7 +182,7 @@ fun OnDeviceChatScreen(
                     value = uiState.inputText,
                     onValueChange = viewModel::onInputTextChanged,
                     modifier = Modifier.weight(1f),
-                    placeholder = { Text("Ask local Gemma model...") },
+                    placeholder = { Text("Ask your offline model…") },
                     maxLines = 4,
                     enabled = !uiState.isStreaming
                 )
@@ -206,7 +249,7 @@ fun ModelStatusCard(
                             strokeWidth = 2.dp
                         )
                         Text(
-                            text = "Loading Gemma…",
+                            text = "Loading model…",
                             style = MaterialTheme.typography.bodyMedium
                         )
                     }
@@ -218,7 +261,7 @@ fun ModelStatusCard(
                         border = BorderStroke(1.dp, Color(0xFF2E7D32))
                     ) {
                         Text(
-                            text = "Gemma · ${loadState.backend} · loaded in ${String.format(Locale.US, "%,d", loadState.loadTimeMs)} ms",
+                            text = "${loadState.backend} · loaded in ${String.format(Locale.US, "%,d", loadState.loadTimeMs)} ms",
                             style = MaterialTheme.typography.labelSmall,
                             color = Color(0xFF2E7D32),
                             fontWeight = FontWeight.Bold,
@@ -227,7 +270,7 @@ fun ModelStatusCard(
                     }
                 }
                 ModelLoadState.MissingFile -> {
-                    Text("Offline chat needs Gemma 3 1B (584 MB).")
+                    Text("Download a model to chat offline.")
                     Button(onClick = onSetup) { Text("Open Model Setup") }
                 }
             }
@@ -252,7 +295,7 @@ fun OnDeviceMessageItem(msg: ChatMessage) {
         ) {
             Column(modifier = Modifier.padding(10.dp)) {
                 Text(
-                    text = if (isUser) "You" else "Gemma (On-Device)",
+                    text = if (isUser) "You" else "On-device assistant",
                     style = MaterialTheme.typography.labelSmall,
                     fontWeight = FontWeight.Bold,
                     color = if (isUser) MaterialTheme.colorScheme.onPrimaryContainer.copy(alpha = 0.8f) else MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.8f)

@@ -54,4 +54,24 @@ class ModelTransferTest {
         assertEquals("abc", target.readText())
         assertFalse(part.exists())
     }
+
+    @Test fun downloadsUseSeparateWorkFilesAndNotifications() {
+        assertEquals(catalog.size, catalog.map { it.workName }.distinct().size)
+        assertEquals(catalog.size, catalog.map { it.filename }.distinct().size)
+        assertEquals(catalog.size, catalog.map { it.notificationId }.distinct().size)
+        assertEquals(catalog.size, catalog.map { it.lock }.distinct().size)
+        val gemma = catalog.single { it.id == "gemma-3-1b" }
+        assertEquals("model-download", gemma.workName)
+        assertEquals("gemma-3-1b-1325ae366d31.litertlm", gemma.filename)
+    }
+
+    @Test fun chatOnlyOffersFinishedAndManualFiles() {
+        val rows = catalog.mapIndexed { index, spec ->
+            DownloadRow(spec, File(directory.root, spec.filename), "", 10, ready = index == 1)
+        }
+        val manual = directory.newFile("gemma.litertlm")
+        val library = LibraryState(rows, listOf(manual))
+        assertEquals(listOf(rows[1].file, manual), library.installed)
+        assertEquals(listOf(manual), library.copy(rows = rows.drop(2)).installed)
+    }
 }

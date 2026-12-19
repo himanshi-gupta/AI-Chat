@@ -1,5 +1,6 @@
 package com.example.vocabvault
 
+import android.content.Intent
 import android.os.Bundle
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
@@ -19,21 +20,37 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
-import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import com.example.vocabvault.ui.theme.AIChatTheme
 
+internal const val OPEN_MODEL_SETUP = "com.example.vocabvault.OPEN_MODEL_SETUP"
+private const val MODEL_SETUP_TAB = 9
+
 class MainActivity : ComponentActivity() {
+    private var selectedTab by mutableIntStateOf(0)
+
+    override fun onNewIntent(intent: Intent) {
+        super.onNewIntent(intent)
+        if (intent.action == OPEN_MODEL_SETUP) selectedTab = MODEL_SETUP_TAB
+    }
+
+    override fun onSaveInstanceState(outState: Bundle) {
+        outState.putInt("selectedTab", selectedTab)
+        super.onSaveInstanceState(outState)
+    }
+
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        selectedTab = savedInstanceState?.getInt("selectedTab")
+            ?: if (intent.action == OPEN_MODEL_SETUP) MODEL_SETUP_TAB else 0
         enableEdgeToEdge()
 
         setContent {
             AIChatTheme {
-                MainContainer()
+                MainContainer(selectedTab) { selectedTab = it }
             }
         }
     }
@@ -43,8 +60,7 @@ data class TabItem(val title: String, val emoji: String)
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-fun MainContainer() {
-    var selectedTab by rememberSaveable { mutableIntStateOf(0) }
+private fun MainContainer(selectedTab: Int, selectTab: (Int) -> Unit) {
 
     val tabs = listOf(
         TabItem("AI Chat", "💬"),
@@ -76,7 +92,7 @@ fun MainContainer() {
                     tabs.forEachIndexed { index, tab ->
                         Tab(
                             selected = selectedTab == index,
-                            onClick = { selectedTab = index },
+                            onClick = { selectTab(index) },
                             text = {
                                 Text(
                                     text = "${tab.emoji} ${tab.title}",
@@ -101,14 +117,12 @@ fun MainContainer() {
                 6 -> OfflineSummarizerScreen()
                 // Count the tab bar toward IME padding so the keyboard can cover it in place.
                 7 -> Box(Modifier.consumeWindowInsets(innerPadding)) {
-                    OnDeviceChatScreen(onSetup = { selectedTab = 9 })
+                    OnDeviceChatScreen(onSetup = { selectTab(MODEL_SETUP_TAB) })
                 }
                 8 -> ModelBenchScreen()
-                9 -> {
-                    val chat = androidx.lifecycle.viewmodel.compose.viewModel<LocalLlmViewModel>()
+                MODEL_SETUP_TAB -> {
                     ModelSetupScreen(onChat = {
-                        selectedTab = 7
-                        chat.loadModel()
+                        selectTab(7)
                     })
                 }
             }

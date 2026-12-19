@@ -10,11 +10,6 @@ import javax.net.ssl.HttpsURLConnection
 import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.ensureActive
 
-internal const val MODEL_BYTES = 584_417_280L
-// Match the LFS digest of litert-community/Gemma3-1B-IT, revision a9bd856.
-internal const val MODEL_HASH = "1325ae366d31950f137c9c357b9fa89448b176d76998180c08ceaca78bba98be"
-internal const val MODEL_URL = "https://huggingface.co/On-device/Gemma3-1B-IT-litert-lm/resolve/a80fead6e2330d45cc5fc2873780e424bd91579f/gemma3-1b-it-int4.litertlm"
-
 internal class TransferFailure(message: String) : Exception(message)
 
 internal fun resumeOffset(status: Int, range: String?, requested: Long, total: Long): Long {
@@ -24,30 +19,44 @@ internal fun resumeOffset(status: Int, range: String?, requested: Long, total: L
     throw TransferFailure("Unexpected download response (HTTP $status).")
 }
 
-internal suspend fun downloadPart(part: File, progress: suspend (Long) -> Unit) {
-    if (part.length() > MODEL_BYTES && !part.delete()) throw TransferFailure("Cannot reset partial file.")
+internal suspend fun downloadPart(model: ModelSpec, part: File, progress: suspend (Long) -> Unit) {
+    if (part.length() > model.bytes && !part.delete()) throw TransferFailure("Cannot reset partial file.")
     val requested = part.length()
-    if (requested == MODEL_BYTES) return
-    requireSpace(part, requested)
-    val connection = URL(MODEL_URL).openConnection() as HttpsURLConnection
+    if (requested == model.bytes) return
+    requireSpace(model, part, requested)
+    val connection = URL(model.url).openConnection() as HttpsURLConnection
     try {
         connection.connectTimeout = 15_000
         connection.readTimeout = 20_000
         connection.setRequestProperty("Accept-Encoding", "identity")
         if (requested > 0) connection.setRequestProperty("Range", "bytes=$requested-")
         val offset = resumeOffset(connection.responseCode, connection.getHeaderField("Content-Range"),
-            requested, MODEL_BYTES)
-        if (offset != requested) requireSpace(part, offset)
+            requested, model.bytes)
+        if (offset != requested) requireSpace(model, part, offset)
         connection.inputStream.use { input ->
-            writeResponse(input, part, offset, MODEL_BYTES, progress)
+            writeResponse(input, part, offset, model.bytes, progress)
         }
     } finally {
         connection.disconnect()
     }
 }
 
-private fun requireSpace(part: File, offset: Long) {
-    val missing = MODEL_BYTES - offset + 100_000_000 - part.parentFile!!.usableSpace
+// Concurrent workers share the same free space on disk.
+private val reservations = mutableMapOf<ModelSpec, File>()
+
+internal fun releaseSpace(model: ModelSpec) {
+    synchronized(reservations) { reservations.remove(model) }
+}
+
+private fun requireSpace(model: ModelSpec, part: File, offset: Long) {
+    val reserved = synchronized(reservations) {
+        val others = reservations.filterKeys { it != model }.entries.sumOf { (spec, file) ->
+            (spec.bytes - file.length()).coerceAtLeast(0)
+        }
+        reservations[model] = part
+        others
+    }
+    val missing = reserved + model.bytes - offset + 100_000_000 - part.parentFile!!.usableSpace
     if (missing > 0) throw TransferFailure("Free another ${missing / 1_000_000 + 1} MB and try again.")
 }
 
