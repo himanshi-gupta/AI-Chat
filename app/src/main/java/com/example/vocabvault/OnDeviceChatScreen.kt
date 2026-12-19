@@ -36,19 +36,19 @@ import androidx.compose.runtime.getValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.unit.sp
 import androidx.lifecycle.viewmodel.compose.viewModel
 import java.util.Locale
 
 @Composable
 fun OnDeviceChatScreen(
+    onSetup: () -> Unit,
     viewModel: LocalLlmViewModel = viewModel()
 ) {
     val uiState by viewModel.uiState.collectAsState()
     val listState = rememberLazyListState()
+    LaunchedEffect(viewModel) { viewModel.checkModelFile() }
 
     LaunchedEffect(uiState.messages.size, uiState.isStreaming) {
         if (uiState.messages.isNotEmpty()) {
@@ -95,6 +95,7 @@ fun OnDeviceChatScreen(
             // Top Model Status Card
             ModelStatusCard(
                 loadState = uiState.loadState,
+                onSetup = onSetup,
                 onLoadClick = viewModel::loadModel
             )
 
@@ -168,6 +169,7 @@ fun OnDeviceChatScreen(
 @Composable
 fun ModelStatusCard(
     loadState: ModelLoadState,
+    onSetup: () -> Unit,
     onLoadClick: () -> Unit
 ) {
     Card(
@@ -224,34 +226,9 @@ fun ModelStatusCard(
                         )
                     }
                 }
-                is ModelLoadState.MissingFile -> {
-                    Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                        Text(
-                            text = "⚠️ Model file missing",
-                            style = MaterialTheme.typography.titleSmall,
-                            color = MaterialTheme.colorScheme.error,
-                            fontWeight = FontWeight.Bold
-                        )
-                        Text(
-                            text = "Push model file via ADB to test local execution:",
-                            style = MaterialTheme.typography.labelSmall,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant
-                        )
-                        OutlinedButton(onClick = onLoadClick) { Text("Retry") }
-                        Surface(
-                            color = Color(0xFF1E293B),
-                            shape = RoundedCornerShape(6.dp),
-                            modifier = Modifier.fillMaxWidth()
-                        ) {
-                            Text(
-                                text = loadState.pushCommand,
-                                fontFamily = FontFamily.Monospace,
-                                fontSize = 11.sp,
-                                color = Color(0xFF38BDF8),
-                                modifier = Modifier.padding(8.dp)
-                            )
-                        }
-                    }
+                ModelLoadState.MissingFile -> {
+                    Text("Offline chat needs Gemma 3 1B (584 MB).")
+                    Button(onClick = onSetup) { Text("Open Model Setup") }
                 }
             }
         }

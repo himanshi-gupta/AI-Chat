@@ -13,7 +13,6 @@ import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
-import java.io.File
 
 data class ChatMessage(
     val id: String,
@@ -26,7 +25,7 @@ sealed interface ModelLoadState {
     data object NotLoaded : ModelLoadState
     data object Loading : ModelLoadState
     data class Loaded(val loadTimeMs: Long, val backend: String) : ModelLoadState
-    data class MissingFile(val expectedPath: String, val pushCommand: String) : ModelLoadState
+    data object MissingFile : ModelLoadState
 }
 
 data class OnDeviceChatUiState(
@@ -44,25 +43,15 @@ class LocalLlmViewModel(application: Application) : AndroidViewModel(application
 
     private val localLlm = LocalLlm(application)
     private var streamJob: Job? = null
-    private val modelFile = File(application.getExternalFilesDir(null), "gemma.litertlm")
+    private val modelFile get() = getApplication<Application>().chatModel()
 
-    init {
-        checkModelFile()
-    }
-
-    private fun checkModelFile() {
-        val app = getApplication<Application>()
-        val packageName = app.packageName
-        val pushCmd = "adb push gemma.litertlm /sdcard/Android/data/$packageName/files/"
-
-        if (!modelFile.isFile) {
-            _uiState.update {
-                it.copy(
-                    loadState = ModelLoadState.MissingFile(
-                        expectedPath = modelFile.absolutePath,
-                        pushCommand = pushCmd
-                    )
-                )
+    fun checkModelFile() {
+        val available = modelFile.isFile
+        _uiState.update { state ->
+            when (state.loadState) {
+                ModelLoadState.NotLoaded, ModelLoadState.MissingFile ->
+                    state.copy(loadState = if (available) ModelLoadState.NotLoaded else ModelLoadState.MissingFile)
+                else -> state
             }
         }
     }
@@ -77,7 +66,10 @@ class LocalLlmViewModel(application: Application) : AndroidViewModel(application
         viewModelScope.launch {
             _bench.update { it.copy(progress = "Scanning files") }
             val files = withContext(Dispatchers.IO) {
-                getApplication<Application>().getExternalFilesDir(null)?.listFiles().orEmpty()
+                val app = getApplication<Application>()
+                val installed = app.downloadedModel().takeIf { it.isFile }
+                val external = app.getExternalFilesDir(null)?.listFiles().orEmpty().toList()
+                (external + listOfNotNull(installed))
                     .filter { it.isFile && it.extension.equals("litertlm", true) }
                     .map { ModelFile(it, it.length()) }.sortedBy { it.bytes }
             }

@@ -19,7 +19,7 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
-import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.text.font.FontWeight
@@ -44,7 +44,7 @@ data class TabItem(val title: String, val emoji: String)
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun MainContainer() {
-    var selectedTab by remember { mutableIntStateOf(0) }
+    var selectedTab by rememberSaveable { mutableIntStateOf(0) }
 
     val tabs = listOf(
         TabItem("AI Chat", "💬"),
@@ -55,7 +55,8 @@ fun MainContainer() {
         TabItem("Device AI", "📱"),
         TabItem("Summariser", "⚡"),
         TabItem("On-Device", "🤖"),
-        TabItem("Model Bench", "📊")
+        TabItem("Model Bench", "📊"),
+        TabItem("Model Setup", "📥")
     )
 
     Scaffold(
@@ -100,9 +101,16 @@ fun MainContainer() {
                 6 -> OfflineSummarizerScreen()
                 // Count the tab bar toward IME padding so the keyboard can cover it in place.
                 7 -> Box(Modifier.consumeWindowInsets(innerPadding)) {
-                    OnDeviceChatScreen()
+                    OnDeviceChatScreen(onSetup = { selectedTab = 9 })
                 }
                 8 -> ModelBenchScreen()
+                9 -> {
+                    val chat = androidx.lifecycle.viewmodel.compose.viewModel<LocalLlmViewModel>()
+                    ModelSetupScreen(onChat = {
+                        selectedTab = 7
+                        chat.loadModel()
+                    })
+                }
             }
         }
     }
