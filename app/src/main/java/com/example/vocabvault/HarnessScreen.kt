@@ -266,7 +266,7 @@ private fun ReviewAnswers(task: HarnessTask, reports: List<EngineReport>) {
 }
 
 @Composable
-private fun Chevron(angle: Float, modifier: Modifier) {
+internal fun Chevron(angle: Float, modifier: Modifier) {
     val color = LocalContentColor.current
     Canvas(modifier.rotate(angle)) {
         val tip = Offset(size.width * .5f, size.height * .7f)

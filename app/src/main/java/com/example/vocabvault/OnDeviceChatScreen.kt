@@ -60,7 +60,6 @@ fun OnDeviceChatScreen(
     val selected by viewModel.selectedModel.collectAsState()
     val harness by viewModel.harness.collectAsState()
     val bench by viewModel.bench.collectAsState()
-    var expanded by remember { mutableStateOf(false) }
     val listState = rememberLazyListState()
     LaunchedEffect(setup) { setup.rescan() }
     LaunchedEffect(library.installed, uiState.loadState) {
@@ -110,32 +109,9 @@ fun OnDeviceChatScreen(
             verticalArrangement = Arrangement.spacedBy(10.dp)
         ) {
             if (library.installed.isNotEmpty()) {
-                BoxWithConstraints(Modifier.fillMaxWidth()) {
-                    val menuWidth = maxWidth
-                    OutlinedButton(onClick = { expanded = true }, modifier = Modifier.fillMaxWidth().heightIn(min = 56.dp),
-                        enabled = !uiState.isStreaming && uiState.loadState !is ModelLoadState.Loading && bench.progress == null && harness.progress == null) {
-                        Text("${selected?.modelTitle() ?: "Choose model"}  ▾", style = MaterialTheme.typography.titleMedium)
-                    }
-                    DropdownMenu(modifier = Modifier.width(menuWidth), expanded = expanded, onDismissRequest = { expanded = false }) {
-                        if (uiState.messages.isNotEmpty()) {
-                            Text("Switching starts a new chat", Modifier.padding(16.dp), style = MaterialTheme.typography.bodyMedium)
-                        }
-                        library.installed.forEach { file ->
-                            DropdownMenuItem(modifier = Modifier.heightIn(min = 56.dp),
-                                text = { Text(file.modelTitle(), style = MaterialTheme.typography.titleMedium) },
-                                trailingIcon = { if (file == selected) Text("✓", color = MaterialTheme.colorScheme.primary) },
-                                onClick = {
-                                expanded = false
-                                viewModel.chooseModel(file)
-                            })
-                        }
-                        DropdownMenuItem(modifier = Modifier.heightIn(min = 56.dp),
-                            text = { Text("Manage models", style = MaterialTheme.typography.titleMedium) }, onClick = {
-                            expanded = false
-                            onSetup()
-                        })
-                    }
-                }
+                InstalledModelPicker(library.installed, selected, uiState.messages.isNotEmpty(),
+                    !uiState.isStreaming && uiState.loadState !is ModelLoadState.Loading &&
+                        bench.progress == null && harness.progress == null, onSetup, viewModel::chooseModel)
             }
             if (harness.progress != null) Text("Harness running · Chat paused")
             else ModelStatusCard(
@@ -344,6 +320,46 @@ fun OnDeviceMessageItem(msg: ChatMessage) {
                 fontWeight = FontWeight.Bold,
                 modifier = Modifier.padding(top = 2.dp, start = 4.dp)
             )
+        }
+    }
+}
+
+@Composable
+internal fun InstalledModelPicker(
+    models: List<java.io.File>, selected: java.io.File?, hasChat: Boolean,
+    enabled: Boolean, onSetup: () -> Unit, onSelect: (java.io.File) -> Unit, compact: Boolean = false
+) {
+    var expanded by remember { mutableStateOf(false) }
+    BoxWithConstraints(Modifier.fillMaxWidth()) {
+        val menuWidth = maxWidth
+        OutlinedButton(onClick = { expanded = true },
+            modifier = Modifier.fillMaxWidth().heightIn(min = if (compact) 48.dp else 56.dp),
+            contentPadding = androidx.compose.foundation.layout.PaddingValues(horizontal = if (compact) 12.dp else 24.dp),
+            enabled = enabled) {
+            Text(selected?.modelTitle() ?: "Choose model",
+                modifier = Modifier.weight(1f, fill = compact).padding(end = 8.dp),
+                style = if (compact) MaterialTheme.typography.labelLarge else MaterialTheme.typography.titleMedium,
+                maxLines = 2, overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis)
+            Chevron(if (expanded) 180f else 0f, Modifier.size(16.dp))
+        }
+        DropdownMenu(modifier = Modifier.width(menuWidth), expanded = expanded && enabled, onDismissRequest = { expanded = false }) {
+            if (hasChat) {
+                Text("Switching models clears the current on-device chat.", Modifier.padding(16.dp), style = MaterialTheme.typography.bodyMedium)
+            }
+            models.forEach { file ->
+                DropdownMenuItem(modifier = Modifier.heightIn(min = 56.dp),
+                    text = { Text(file.modelTitle(), style = MaterialTheme.typography.titleMedium) },
+                    trailingIcon = { if (file == selected) Text("✓", color = MaterialTheme.colorScheme.primary) },
+                    onClick = {
+                    expanded = false
+                    onSelect(file)
+                })
+            }
+            DropdownMenuItem(modifier = Modifier.heightIn(min = 56.dp),
+                text = { Text("Manage models", style = MaterialTheme.typography.titleMedium) }, onClick = {
+                expanded = false
+                onSetup()
+            })
         }
     }
 }

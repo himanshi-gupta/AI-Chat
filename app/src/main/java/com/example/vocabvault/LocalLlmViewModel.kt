@@ -45,6 +45,7 @@ class LocalLlmViewModel(application: Application) : AndroidViewModel(application
 
     private val localLlm = LocalLlm(application)
     private var streamJob: Job? = null
+    internal val hybrid = HybridController(application, viewModelScope, localLlm)
     private val selected = MutableStateFlow<File?>(null)
     internal val selectedModel = selected.asStateFlow()
     private val preference = application.getSharedPreferences("setup", 0)
@@ -56,9 +57,21 @@ class LocalLlmViewModel(application: Application) : AndroidViewModel(application
         _uiState.update { it.copy(loadState = if (selected.value == null) ModelLoadState.MissingFile else ModelLoadState.NotLoaded) }
     }
 
+    internal fun chooseHybridModel(file: File) {
+        if (file == selected.value || hybrid.busy || !file.isFile) return
+        if (_uiState.value.loadState is ModelLoadState.Loaded) {
+            // Replace the shared chat engine. Hybrid borrows it once loading finishes.
+            chooseModel(file)
+        } else {
+            // Hybrid owns foreground preparation when Chat has no loaded engine.
+            selected.value = file
+            preference.edit().putString("selected", file.path).apply()
+        }
+    }
+
     internal fun chooseModel(file: File) {
         val state = _uiState.value
-        if (state.isStreaming || state.loadState is ModelLoadState.Loading || _bench.value.progress != null || harnessBusy) return
+        if (state.isStreaming || state.loadState is ModelLoadState.Loading || _bench.value.progress != null || harnessBusy || hybrid.busy) return
         if (!file.isFile) return
         val switching = selected.value != file
         if (!switching && state.loadState is ModelLoadState.Loaded) return
@@ -70,7 +83,7 @@ class LocalLlmViewModel(application: Application) : AndroidViewModel(application
 
     internal fun deleteModel(file: File, complete: (String?) -> Unit) {
         val state = _uiState.value
-        if (state.isStreaming || state.loadState is ModelLoadState.Loading || _bench.value.progress != null || harnessBusy) return
+        if (state.isStreaming || state.loadState is ModelLoadState.Loading || _bench.value.progress != null || harnessBusy || hybrid.busy) return
         val app = getApplication<Application>()
         val spec = catalog.find { file == it.target(app) || file == it.part(app) }
         val current = selected.value == file
@@ -116,7 +129,7 @@ class LocalLlmViewModel(application: Application) : AndroidViewModel(application
 
     internal fun runHarness(files: List<File>, cloud: Boolean, runs: Int) {
         val chat = _uiState.value
-        if (harnessBusy || _bench.value.progress != null || chat.isStreaming ||
+        if (hybrid.busy || harnessBusy || _bench.value.progress != null || chat.isStreaming ||
             chat.loadState is ModelLoadState.Loading || runs !in 3..10 || (files.isEmpty() && !cloud)) return
         val app = getApplication<Application>()
         val previous = harness.value.sessions.take(5)
@@ -194,7 +207,7 @@ class LocalLlmViewModel(application: Application) : AndroidViewModel(application
     fun runBench() {
         val state = _bench.value
         val chat = _uiState.value
-        if (harnessBusy || state.progress != null || state.selected.isEmpty() || chat.isStreaming ||
+        if (hybrid.busy || harnessBusy || state.progress != null || state.selected.isEmpty() || chat.isStreaming ||
             chat.loadState is ModelLoadState.Loading) return
         _bench.update { it.copy(progress = "Preparing", started = android.os.SystemClock.elapsedRealtime(), vitals = null, errors = emptyList(), results = emptyList()) }
         benchJob = viewModelScope.launch {
@@ -247,7 +260,7 @@ class LocalLlmViewModel(application: Application) : AndroidViewModel(application
 
     fun loadModel() {
         val modelFile = selected.value ?: return
-        if (harnessBusy || _bench.value.progress != null) {
+        if (hybrid.busy || harnessBusy || _bench.value.progress != null) {
             _uiState.update { it.copy(errorMessage = "Wait for the benchmark to finish.") }
             return
         }
@@ -289,7 +302,7 @@ class LocalLlmViewModel(application: Application) : AndroidViewModel(application
     }
 
     fun sendMessage() {
-        if (harnessBusy || _bench.value.progress != null) return
+        if (hybrid.busy || harnessBusy || _bench.value.progress != null) return
         val prompt = _uiState.value.inputText.trim()
         if (prompt.isEmpty() || _uiState.value.isStreaming) return
 

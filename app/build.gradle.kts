@@ -66,4 +66,5 @@ dependencies {
     implementation(libs.genai.prompt)
     implementation(libs.litertlm.android)
     implementation(libs.androidx.work.runtime)
+    implementation(libs.androidx.datastore.preferences)
 }

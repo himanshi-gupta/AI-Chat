@@ -1,6 +1,7 @@
 [versions]
 agp = "9.2.1"
 coreKtx = "1.19.1"
+datastorePreferences = "1.1.7"
 firebaseBom = "<latest>"
 genaiPrompt = "1.0.0"
 junit = "4.13.2"
@@ -17,6 +18,7 @@ firebaseAppcheckPlayIntegrity = "20.1.0"
 litertlmAndroid = "0.20.1"
 
 [libraries]
+androidx-datastore-preferences = { module = "androidx.datastore:datastore-preferences", version.ref = "datastorePreferences" }
 androidx-work-runtime = { module = "androidx.work:work-runtime", version = "2.10.5" }
 androidx-core-ktx = { group = "androidx.core", name = "core-ktx", version.ref = "coreKtx" }
 firebase-appcheck-debug = { module = "com.google.firebase:firebase-appcheck-debug" }

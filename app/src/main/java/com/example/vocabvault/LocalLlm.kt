@@ -68,18 +68,24 @@ class LocalLlm(private val context: Context, private val benchmarkMode: Boolean 
     )
 
     // Emit directly so the harness timestamps each piece before any benchmark bookkeeping.
-    internal fun harnessStream(prompt: String) = kotlinx.coroutines.flow.flow {
+    internal fun harnessStream(prompt: String, isolated: Boolean = false) = kotlinx.coroutines.flow.flow {
         lock.withLock {
-            chat?.close()
-            chat = null
+            if (!isolated) {
+                chat?.close()
+                chat = null
+            }
             val session = checkNotNull(engine).createConversation(ConversationConfig(
                 samplerConfig = SamplerConfig(topK = 1, topP = 1.0, temperature = 0.1)
             ))
-            chat = session
+            if (!isolated) chat = session
             try {
                 session.sendMessageAsync(prompt, maxOutputToken = REPLY_LIMIT).collect { emit(it.toString()) }
             } finally {
-                if (!kotlinx.coroutines.currentCoroutineContext().isActive) session.cancelProcess()
+                try {
+                    if (!kotlinx.coroutines.currentCoroutineContext().isActive) session.cancelProcess()
+                } finally {
+                    if (isolated) session.close()
+                }
             }
         }
     }

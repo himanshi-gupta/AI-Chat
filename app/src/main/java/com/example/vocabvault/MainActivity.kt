@@ -73,7 +73,8 @@ private fun MainContainer(selectedTab: Int, selectTab: (Int) -> Unit) {
         TabItem("On-Device", "🤖"),
         TabItem("Model Bench", "📊"),
         TabItem("Model Setup", "📥"),
-        TabItem("Harness", "⏱️")
+        TabItem("Harness", "⏱️"),
+        TabItem("Hybrid", "🔀")
     )
 
     Scaffold(
@@ -121,6 +122,9 @@ private fun MainContainer(selectedTab: Int, selectTab: (Int) -> Unit) {
                     OnDeviceChatScreen(onSetup = { selectTab(MODEL_SETUP_TAB) })
                 }
                 8 -> ModelBenchScreen()
+                11 -> Box(Modifier.consumeWindowInsets(innerPadding)) {
+                    HybridScreen { selectTab(MODEL_SETUP_TAB) }
+                }
                 10 -> HarnessScreen(onSetup = { selectTab(MODEL_SETUP_TAB) })
                 MODEL_SETUP_TAB -> {
                     ModelSetupScreen(onChat = {
