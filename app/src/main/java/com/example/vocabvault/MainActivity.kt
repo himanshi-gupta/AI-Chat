@@ -19,6 +19,7 @@ import androidx.compose.material3.Tab
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
@@ -32,8 +33,17 @@ private const val MODEL_SETUP_TAB = 9
 class MainActivity : ComponentActivity() {
     private var selectedTab by mutableIntStateOf(0)
 
+    private var requestedNote by mutableStateOf<Long?>(null)
+    private fun openNote(intent: Intent) {
+        if (intent.action == OPEN_NOTE) {
+            requestedNote = intent.data?.lastPathSegment?.toLongOrNull()
+            selectedTab = 12
+        }
+    }
+
     override fun onNewIntent(intent: Intent) {
         super.onNewIntent(intent)
+        openNote(intent)
         if (intent.action == OPEN_MODEL_SETUP) selectedTab = MODEL_SETUP_TAB
     }
 
@@ -46,11 +56,12 @@ class MainActivity : ComponentActivity() {
         super.onCreate(savedInstanceState)
         selectedTab = savedInstanceState?.getInt("selectedTab")
             ?: if (intent.action == OPEN_MODEL_SETUP) MODEL_SETUP_TAB else 0
+        if (savedInstanceState == null) openNote(intent)
         enableEdgeToEdge()
 
         setContent {
             AIChatTheme {
-                MainContainer(selectedTab) { selectedTab = it }
+                MainContainer(selectedTab, requestedNote, { requestedNote = null }) { selectedTab = it }
             }
         }
     }
@@ -60,7 +71,7 @@ data class TabItem(val title: String, val emoji: String)
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-private fun MainContainer(selectedTab: Int, selectTab: (Int) -> Unit) {
+private fun MainContainer(selectedTab: Int, requestedNote: Long?, consumed: () -> Unit, selectTab: (Int) -> Unit) {
 
     val tabs = listOf(
         TabItem("AI Chat", "💬"),
@@ -74,7 +85,8 @@ private fun MainContainer(selectedTab: Int, selectTab: (Int) -> Unit) {
         TabItem("Model Bench", "📊"),
         TabItem("Model Setup", "📥"),
         TabItem("Harness", "⏱️"),
-        TabItem("Hybrid", "🔀")
+        TabItem("Hybrid", "🔀"),
+        TabItem("Yaad", "📷")
     )
 
     Scaffold(
@@ -122,6 +134,7 @@ private fun MainContainer(selectedTab: Int, selectTab: (Int) -> Unit) {
                     OnDeviceChatScreen(onSetup = { selectTab(MODEL_SETUP_TAB) })
                 }
                 8 -> ModelBenchScreen()
+                12 -> Box(Modifier.consumeWindowInsets(innerPadding)) { YaadScreen(requestedNote, consumed) }
                 11 -> Box(Modifier.consumeWindowInsets(innerPadding)) {
                     HybridScreen { selectTab(MODEL_SETUP_TAB) }
                 }

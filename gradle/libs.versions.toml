@@ -1,4 +1,7 @@
 [versions]
+json = "20240303"
+room = "2.8.5"
+ksp = "2.3.12"
 agp = "9.2.1"
 coreKtx = "1.19.1"
 datastorePreferences = "1.1.7"
@@ -18,6 +21,9 @@ firebaseAppcheckPlayIntegrity = "20.1.0"
 litertlmAndroid = "0.20.1"
 
 [libraries]
+json = { module = "org.json:json", version.ref = "json" }
+room-runtime = { module = "androidx.room:room-runtime", version.ref = "room" }
+room-compiler = { module = "androidx.room:room-compiler", version.ref = "room" }
 androidx-datastore-preferences = { module = "androidx.datastore:datastore-preferences", version.ref = "datastorePreferences" }
 androidx-work-runtime = { module = "androidx.work:work-runtime", version = "2.10.5" }
 androidx-core-ktx = { group = "androidx.core", name = "core-ktx", version.ref = "coreKtx" }
@@ -45,6 +51,7 @@ google-firebase-appcheck-playintegrity = { group = "com.google.firebase", name =
 litertlm-android = { group = "com.google.ai.edge.litertlm", name = "litertlm-android", version.ref = "litertlmAndroid" }
 
 [plugins]
+ksp = { id = "com.google.devtools.ksp", version.ref = "ksp" }
 android-application = { id = "com.android.application", version.ref = "agp" }
 kotlin-compose = { id = "org.jetbrains.kotlin.plugin.compose", version.ref = "kotlin" }
 google-gms-google-services = { id = "com.google.gms.google-services", version.ref = "googleGmsGoogleServices" }

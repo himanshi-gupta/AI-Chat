@@ -1,0 +1,108 @@
+package com.example.vocabvault
+
+import android.content.Context
+import androidx.room.*
+import kotlinx.coroutines.flow.Flow
+import org.json.JSONObject
+import org.json.JSONArray
+import androidx.room.migration.Migration
+import androidx.sqlite.db.SupportSQLiteDatabase
+import java.time.LocalDate
+
+data class NoteDetail(val key: String, val value: String)
+
+class DetailConverter {
+    @TypeConverter
+    fun encode(fields: List<NoteDetail>): String = JSONArray().apply {
+        fields.forEach { put(JSONObject().put("key", it.key).put("value", it.value)) }
+    }.toString()
+
+    @TypeConverter
+    fun decode(json: String): List<NoteDetail> = parseDetails(JSONArray(json))
+}
+
+private fun parseDetails(array: JSONArray?): List<NoteDetail> = buildList {
+    if (array == null) return@buildList
+    for (i in 0 until array.length()) {
+        val field = array.optJSONObject(i) ?: continue
+        val key = (field.opt("key") as? String)?.trim() ?: continue
+        val value = (field.opt("value") as? String)?.trim() ?: continue
+        if (key.isBlank() || value.isBlank() || key.equals("null", true) || value.equals("null", true)) continue
+        add(NoteDetail(key, value))
+    }
+}.distinct()
+
+@Entity(tableName = "notes")
+data class Note(
+    @PrimaryKey(autoGenerate = true) val id: Long = 0,
+    val kind: String, val title: String, val text: String, val date: String?,
+    val amount: Double?, val todos: String, val photoPath: String? = null,
+    val createdAt: Long = System.currentTimeMillis(),
+    @ColumnInfo(defaultValue = "'[]'") val details: List<NoteDetail> = emptyList(),
+    @ColumnInfo(defaultValue = "'[]'") val reminders: List<NoteAction> = emptyList()
+)
+
+@Dao
+interface NoteDao {
+    @Update suspend fun update(note: Note)
+    @Insert suspend fun insert(note: Note): Long
+    @Query("SELECT * FROM notes ORDER BY createdAt DESC, id DESC") fun all(): Flow<List<Note>>
+    @Query("SELECT * FROM notes") suspend fun list(): List<Note>
+    @Query("SELECT * FROM notes WHERE id = :id") suspend fun byId(id: Long): Note?
+}
+
+@TypeConverters(DetailConverter::class, ActionConverter::class)
+@Database(entities = [Note::class], version = 3, exportSchema = false)
+abstract class NotesDb : RoomDatabase() {
+    abstract fun notes(): NoteDao
+    companion object {
+        @Volatile private var instance: NotesDb? = null
+        fun open(context: Context): NotesDb = instance ?: synchronized(this) {
+            instance ?: Room.databaseBuilder(context.applicationContext, NotesDb::class.java, "notes.db")
+                .addMigrations(object : Migration(1, 2) {
+                    override fun migrate(db: SupportSQLiteDatabase) {
+                        db.execSQL("ALTER TABLE notes ADD COLUMN details TEXT NOT NULL DEFAULT '[]'")
+                    }
+                })
+                .addMigrations(object : Migration(2, 3) {
+                    override fun migrate(db: SupportSQLiteDatabase) {
+                        db.execSQL("ALTER TABLE notes ADD COLUMN reminders TEXT NOT NULL DEFAULT '[]'")
+                    }
+                })
+                .build().also { instance = it }
+        }
+    }
+}
+
+private val labelSeparator = Regex("[^\\p{L}\\p{M}\\p{N}]+")
+private fun labelWords(value: String) = value.lowercase().split(labelSeparator).filter { it.isNotBlank() }
+
+internal fun Note.categoryLabel(): String? {
+    val words = labelWords(kind)
+    if (words.isEmpty() || words == listOf("other") || labelWords(title).containsAll(words)) return null
+    return kind.replaceFirstChar { it.uppercase() }
+}
+
+internal data class Extracted(val note: Note, val unsure: List<String>)
+internal fun validDate(value: String) = runCatching { LocalDate.parse(value).toString() }.getOrNull()
+internal fun validAmount(value: String) = value.toDoubleOrNull()?.takeIf { it.isFinite() && it > 0 }
+
+internal fun parsePhoto(json: String): Extracted? {
+    val data = JSONObject(json)
+    fun field(key: String) = (data.opt(key) as? String)?.trim()?.takeUnless { it.equals("null", true) }.orEmpty()
+    fun items(key: String): List<String> {
+        val array = data.getJSONArray(key)
+        return List(array.length()) { array.getString(it).trim() }.filter { it.isNotEmpty() }
+    }
+    val text = field("text")
+    if (!data.getBoolean("readable") || text.isBlank()) return null
+    val unsure = items("unsure").toMutableList()
+    val date = validDate(field("date"))
+    val amount = validAmount(data.opt("amount")?.toString().orEmpty())
+    if (!data.isNull("date") && date == null) unsure.add("Date")
+    if (!data.isNull("amount") && amount == null) unsure.add("Amount")
+    val actions = suggestedActions(data.getJSONArray("todos"))
+    return Extracted(Note(kind = field("kind").replace(Regex("\\s+"), " ").takeIf { it.length <= 48 }.orEmpty(),
+        title = field("title").ifBlank { "Untitled" }, text = text, date = date,
+        details = parseDetails(data.optJSONArray("details")), amount = amount, reminders = actions, todos = actions.joinToString("\n") { it.title }), unsure.distinct())
+}
