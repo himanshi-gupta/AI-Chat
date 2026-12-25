@@ -86,7 +86,8 @@ private fun MainContainer(selectedTab: Int, requestedNote: Long?, consumed: () -
         TabItem("Model Setup", "📥"),
         TabItem("Harness", "⏱️"),
         TabItem("Hybrid", "🔀"),
-        TabItem("Yaad", "📷")
+        TabItem("Yaad", "📷"),
+        TabItem("Meaning Lab", "🧭")
     )
 
     Scaffold(
@@ -134,13 +135,14 @@ private fun MainContainer(selectedTab: Int, requestedNote: Long?, consumed: () -
                     OnDeviceChatScreen(onSetup = { selectTab(MODEL_SETUP_TAB) })
                 }
                 8 -> ModelBenchScreen()
+                13 -> Box(Modifier.consumeWindowInsets(innerPadding)) { MeaningLab({ selectTab(MODEL_SETUP_TAB) }) }
                 12 -> Box(Modifier.consumeWindowInsets(innerPadding)) { YaadScreen(requestedNote, consumed) }
                 11 -> Box(Modifier.consumeWindowInsets(innerPadding)) {
                     HybridScreen { selectTab(MODEL_SETUP_TAB) }
                 }
                 10 -> HarnessScreen(onSetup = { selectTab(MODEL_SETUP_TAB) })
                 MODEL_SETUP_TAB -> {
-                    ModelSetupScreen(onChat = {
+                    ModelSetupScreen(onLab = { selectTab(13) }, onChat = {
                         selectTab(7)
                     })
                 }

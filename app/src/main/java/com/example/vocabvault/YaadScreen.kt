@@ -116,6 +116,7 @@ internal fun YaadScreen(requestedNote: Long?, consumed: () -> Unit, vm: YaadView
                     NoteDetails(selected)
                     NoteReminders(selected) { old, next -> vm.updateAction(selected.id, old, next) }
                     Transcript(selected.text)
+                    SimilarNotes(selected, notes, { detail = it })
                 }
             } else if (notes.isEmpty()) {
                 Column(Modifier.fillMaxSize().padding(20.dp), horizontalAlignment = Alignment.CenterHorizontally,

@@ -17,7 +17,13 @@ internal data class ModelSpec(
     fun progress(done: Long) = "${done / 1_000_000} of ${bytes / 1_000_000} MB"
 }
 
+internal const val EMBEDDING_FILE = "embeddinggemma-2-text-270m.litertlm"
+internal val embeddingSpec = ModelSpec("embeddinggemma-2-text-270m", "EmbeddingGemma 2 · Meaning Lab", 164626432, 1205,
+    "2d079ee2f6f066b1f368e8d7c819f55214eaef1d0513b312321901f30ab286fb",
+    "https://huggingface.co/litert-community/embeddinggemma-2-text-270m-litert-lm/resolve/9be6e8b90982095dc05c2bd162e4b954ee4dbac7/$EMBEDDING_FILE")
+
 internal val catalog = listOf(
+    embeddingSpec,
     ModelSpec("gemma-3-1b", "Gemma 3 1B", 584_417_280, 1201,
         "1325ae366d31950f137c9c357b9fa89448b176d76998180c08ceaca78bba98be",
         "https://huggingface.co/On-device/Gemma3-1B-IT-litert-lm/resolve/a80fead6e2330d45cc5fc2873780e424bd91579f/gemma3-1b-it-int4.litertlm"),
@@ -36,5 +42,5 @@ internal fun File.modelTitle() = catalog.find { it.filename == name }?.title
     ?: if (name == "gemma.litertlm") "Gemma 3 1B · manual" else nameWithoutExtension
 
 internal fun Context.manualModels() = getExternalFilesDir(null)?.listFiles().orEmpty()
-    .filter { it.isFile && it.extension.equals("litertlm", true) && it.length() > 0 }
+    .filter { it.isFile && !it.name.startsWith("embeddinggemma", true) && it.extension.equals("litertlm", true) && it.length() > 0 }
     .sortedBy { it.name != "gemma.litertlm" }

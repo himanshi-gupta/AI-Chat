@@ -42,7 +42,7 @@ internal data class LibraryState(
     val manual: List<File> = emptyList(),
     val free: Long = 0
 ) {
-    val installed = rows.filter { it.ready }.map { it.file } + manual
+    val installed = rows.filter { it.ready && it.model != embeddingSpec }.map { it.file } + manual
 }
 
 class ModelSetupViewModel(private val app: Application) : AndroidViewModel(app) {
@@ -104,7 +104,7 @@ class ModelSetupViewModel(private val app: Application) : AndroidViewModel(app) 
 }
 
 @Composable
-fun ModelSetupScreen(onChat: () -> Unit, vm: ModelSetupViewModel = viewModel(),
+fun ModelSetupScreen(onLab: () -> Unit, onChat: () -> Unit, vm: ModelSetupViewModel = viewModel(),
                      chat: LocalLlmViewModel = viewModel()) {
     val state by vm.state.collectAsState()
     val wifi by vm.wifi.collectAsState()
@@ -157,7 +157,7 @@ fun ModelSetupScreen(onChat: () -> Unit, vm: ModelSetupViewModel = viewModel(),
                 Switch(wifi, onCheckedChange = vm::setWifi)
             }
             if (state.rows.isEmpty()) LinearProgressIndicator(Modifier.fillMaxWidth())
-            else Text("${state.installed.size} installed  ·  ${state.free / 1_000_000} MB available",
+            else Text("${state.rows.count { it.ready } + state.manual.size} installed  ·  ${state.free / 1_000_000} MB available",
                 style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.primary)
             if (denied) Text("Notifications are off. Track downloads here.")
             if (busy) Text("Finish the active chat response, model load or benchmark to switch or delete.")
@@ -173,6 +173,7 @@ fun ModelSetupScreen(onChat: () -> Unit, vm: ModelSetupViewModel = viewModel(),
                         }) { Text("Delete") }
                     }
                     when {
+                        row.ready && model == embeddingSpec -> Button(onClick = onLab) { Text("Meaning Lab") }
                         row.ready -> Button(enabled = !busy, onClick = { open(row.file) }) { Text("Chat") }
                         row.checking -> Unit
                         row.active -> OutlinedButton(onClick = { vm.pause(model) }) { Text("Pause") }

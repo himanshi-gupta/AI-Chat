@@ -92,7 +92,10 @@ class LocalLlmViewModel(application: Application) : AndroidViewModel(application
             try {
                 if (current) localLlm.close()
                 val deleted = withContext(Dispatchers.IO) {
-                    if (spec != null) spec.lock.withLock { file.delete() }
+                    if (spec != null) spec.lock.withLock {
+                        if (spec == embeddingSpec) Embedder.closeLocked()
+                        file.delete()
+                    }
                     else file in app.manualModels() && file.delete()
                 }
                 if (current && deleted) {
@@ -177,7 +180,7 @@ class LocalLlmViewModel(application: Application) : AndroidViewModel(application
             _bench.update { it.copy(progress = "Scanning files") }
             val files = withContext(Dispatchers.IO) {
                 val app = getApplication<Application>()
-                val installed = catalog.map { it.target(app) }
+                val installed = catalog.filterNot { it == embeddingSpec }.map { it.target(app) }
                 val external = app.manualModels()
                 (external + installed)
                     .filter { it.isFile && it.extension.equals("litertlm", true) }
