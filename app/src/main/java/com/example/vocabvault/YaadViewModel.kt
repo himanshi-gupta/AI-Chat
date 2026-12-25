@@ -75,6 +75,18 @@ class YaadViewModel(private val app: Application) : AndroidViewModel(app) {
         }
     }
 
+    fun deleteNote(id: Long) {
+        viewModelScope.launch(Dispatchers.IO) {
+            try {
+                reminderWarning.value = app.deleteSavedNote(id)
+            } catch (e: CancellationException) {
+                throw e
+            } catch (_: Exception) {
+                reminderWarning.value = "Could not delete note. Try again."
+            }
+        }
+    }
+
     fun save() {
         val draft = state.value as? SnapState.Review ?: return
         if (draft.saving || comparing.value) return
@@ -101,6 +113,7 @@ class YaadViewModel(private val app: Application) : AndroidViewModel(app) {
                     try {
                         file.outputStream().use { check(draft.photo.compress(Bitmap.CompressFormat.JPEG, 85, it)) }
                         val noteId = dao.insert(draft.note.copy(details = fields.distinct(), photoPath = file.absolutePath, amount = amount, createdAt = System.currentTimeMillis()))
+                        runCatching { app.indexSoon() }
                         alarms.forEach {
                             runCatching { app.schedule(noteId, it) }.onFailure {
                                 reminderWarning.value = "Note saved. A reminder failed to schedule. Open the note and retry."

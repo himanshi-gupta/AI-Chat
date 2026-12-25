@@ -31,6 +31,7 @@ class ModelDownloadWorker(context: Context, params: WorkerParameters) : Coroutin
                 downloadPart(model, part) { update(it) }
                 update(model.bytes, checking = true)
                 verifyAndInstall(part, target, model.hash)
+                if (model == embeddingSpec) applicationContext.indexSoon()
                 Result.success()
             } catch (e: CancellationException) {
                 throw e

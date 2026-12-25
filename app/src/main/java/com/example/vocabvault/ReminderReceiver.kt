@@ -1,5 +1,7 @@
 package com.example.vocabvault
 
+import androidx.room.withTransaction
+
 import android.app.*
 import android.content.*
 import android.net.Uri
@@ -70,7 +72,13 @@ private suspend fun Context.replaceAction(note: Note, old: NoteAction?, next: No
     val items = note.actions().filterNot { it.id == old?.id }.toMutableList()
     if (next != null) items.add(if (old == null) items.size else note.actions().indexOf(old), next)
     if (next != null) schedule(note.id, next)
-    NotesDb.open(this).notes().update(note.withActions(items))
+    val db = NotesDb.open(this)
+    val updated = note.withActions(items)
+    db.withTransaction {
+        db.notes().update(updated)
+        if (updated.todos != note.todos) db.search().remove(note.id)
+    }
+    if (updated.todos != note.todos) runCatching { indexSoon() }
     if (old != null) {
         if (old.alarm != null && old.alarm != next?.alarm)
             getSystemService(AlarmManager::class.java)?.cancel(pending(note.id, old, FIRE))
@@ -81,6 +89,28 @@ private suspend fun Context.replaceAction(note: Note, old: NoteAction?, next: No
 internal suspend fun Context.editAction(noteId: Long, old: NoteAction?, next: NoteAction?) = actionLock.withLock {
     val note = NotesDb.open(this).notes().byId(noteId) ?: return@withLock
     if (old == null || old in note.actions()) replaceAction(note, old, next)
+}
+
+internal suspend fun Context.deleteSavedNote(id: Long): String? = actionLock.withLock {
+    val db = NotesDb.open(this)
+    val note = db.notes().byId(id) ?: return@withLock null
+    db.withTransaction {
+        db.search().removeTests(id)
+        db.search().remove(id)
+        db.notes().delete(note)
+    }
+    var failed = false
+    note.actions().forEach { item ->
+        runCatching {
+            if (item.alarm != null) getSystemService(AlarmManager::class.java)?.cancel(pending(id, item, FIRE))
+            getSystemService(NotificationManager::class.java)?.cancel(item.id, 1)
+        }.onFailure { failed = true }
+    }
+    note.photoPath?.let { path ->
+        val photo = java.io.File(path)
+        if (photo.parentFile == java.io.File(filesDir, "yaad") && photo.exists() && !photo.delete()) failed = true
+    }
+    if (failed) "Note deleted, but some local files or reminders could not be cleared." else null
 }
 
 class ReminderReceiver : BroadcastReceiver() {

@@ -44,6 +44,7 @@ data class Note(
 
 @Dao
 interface NoteDao {
+    @Delete suspend fun delete(note: Note)
     @Update suspend fun update(note: Note)
     @Insert suspend fun insert(note: Note): Long
     @Query("SELECT * FROM notes ORDER BY createdAt DESC, id DESC") fun all(): Flow<List<Note>>
@@ -52,9 +53,10 @@ interface NoteDao {
 }
 
 @TypeConverters(DetailConverter::class, ActionConverter::class)
-@Database(entities = [Note::class], version = 3, exportSchema = false)
+@Database(entities = [Note::class, SearchChunk::class, SearchTest::class], version = 4, exportSchema = false)
 abstract class NotesDb : RoomDatabase() {
     abstract fun notes(): NoteDao
+    abstract fun search(): SearchDao
     companion object {
         @Volatile private var instance: NotesDb? = null
         fun open(context: Context): NotesDb = instance ?: synchronized(this) {
@@ -67,6 +69,12 @@ abstract class NotesDb : RoomDatabase() {
                 .addMigrations(object : Migration(2, 3) {
                     override fun migrate(db: SupportSQLiteDatabase) {
                         db.execSQL("ALTER TABLE notes ADD COLUMN reminders TEXT NOT NULL DEFAULT '[]'")
+                    }
+                })
+                .addMigrations(object : Migration(3, 4) {
+                    override fun migrate(db: SupportSQLiteDatabase) {
+                        db.execSQL("CREATE TABLE chunks (noteId INTEGER NOT NULL, position INTEGER NOT NULL, passage TEXT NOT NULL, vector BLOB NOT NULL, version TEXT NOT NULL, PRIMARY KEY(noteId, position))")
+                        db.execSQL("CREATE TABLE search_tests (question TEXT NOT NULL, noteId INTEGER NOT NULL, id INTEGER PRIMARY KEY AUTOINCREMENT NOT NULL)")
                     }
                 })
                 .build().also { instance = it }

@@ -58,6 +58,26 @@ internal fun YaadScreen(requestedNote: Long?, consumed: () -> Unit, vm: YaadView
     }
     val reminderWarning by vm.reminderWarning.collectAsState()
     val selected = notes.find { it.id == detail }
+    var searching by rememberSaveable { mutableStateOf(false) }
+    if (searching && selected == null && state == SnapState.Idle) {
+        YaadSearch(notes, { searching = false }, { detail = it })
+        return
+    }
+    var deleting by rememberSaveable { mutableStateOf<Long?>(null) }
+    notes.find { it.id == deleting }?.let { note ->
+        AlertDialog(
+            onDismissRequest = { deleting = null },
+            title = { Text("Delete note?") },
+            text = { Text("Delete “${note.title}”, its saved photo, reminders and linked search tests? This cannot be undone.") },
+            confirmButton = {
+                TextButton(onClick = {
+                    deleting = null
+                    vm.deleteNote(note.id)
+                }) { Text("Delete", color = MaterialTheme.colorScheme.error) }
+            },
+            dismissButton = { TextButton(onClick = { deleting = null }) { Text("Cancel") } }
+        )
+    }
     val picker = rememberLauncherForActivityResult(PickVisualMedia()) { uri -> uri?.let { vm.read(it) } }
     val camera = rememberLauncherForActivityResult(TakePicture()) { ok ->
         cameraPath?.let {
@@ -100,8 +120,11 @@ internal fun YaadScreen(requestedNote: Long?, consumed: () -> Unit, vm: YaadView
                 Text(if (state is SnapState.Review) "Review note" else "📷 Yaad",
                     Modifier.weight(1f), style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
                 if (state == SnapState.Idle) {
-                    if (selected == null) Button(onClick = { choosing = true }) { Text("+ Snap") }
-                    else TextButton(onClick = { detail = null }) { Text("All notes") }
+                    if (selected == null) {
+                        TextButton(onClick = { searching = true }) { Text("Search") }
+                        Button(onClick = { choosing = true }) { Text("+ Snap") }
+                    }
+                    else TextButton(onClick = { detail = null }) { Text(if (searching) "Search" else "All notes") }
                 }
             }
         }
@@ -141,6 +164,10 @@ internal fun YaadScreen(requestedNote: Long?, consumed: () -> Unit, vm: YaadView
                                         Text(category, Modifier.padding(horizontal = 9.dp, vertical = 3.dp), style = MaterialTheme.typography.labelMedium)
                                     }
                                 }
+                            }
+                            IconButton(onClick = { deleting = note.id }) {
+                                Icon(painterResource(R.drawable.ic_yaad_delete), "Delete ${note.title}",
+                                    tint = MaterialTheme.colorScheme.error)
                             }
                         }
                     }
