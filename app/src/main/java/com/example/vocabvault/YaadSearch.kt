@@ -61,7 +61,7 @@ internal class SearchViewModel(private val app: Application) : AndroidViewModel(
                 catch (_: Exception) { Results(message = "Check EmbeddingGemma in Model Setup or try Words.") }
                 emit(result)
             }
-        }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(0), Results())
+        }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(0, replayExpirationMillis = 0), Results())
 
     init {
         viewModelScope.launch {

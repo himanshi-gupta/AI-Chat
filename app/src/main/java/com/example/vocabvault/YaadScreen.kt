@@ -45,13 +45,27 @@ import kotlinx.coroutines.withContext
 @Composable
 internal fun YaadScreen(requestedNote: Long?, consumed: () -> Unit, vm: YaadViewModel = viewModel()) {
     val context = LocalContext.current
+    val searchVm: SearchViewModel = viewModel()
+    val askVm: AskViewModel = viewModel()
+    val activity = androidx.activity.compose.LocalActivity.current
+    DisposableEffect(askVm, searchVm, activity) {
+        onDispose {
+            if (activity?.isChangingConfigurations != true) {
+                askVm.clearSession()
+                searchVm.query.value = ""
+            }
+        }
+    }
     val state by vm.state.collectAsState()
     val notes by vm.notes.collectAsState()
     var choosing by rememberSaveable { mutableStateOf(false) }
     var cameraPath by rememberSaveable { mutableStateOf<String?>(null) }
     var detail by rememberSaveable { mutableStateOf<Long?>(null) }
+    var asking by rememberSaveable { mutableStateOf(false) }
+    var quote by rememberSaveable { mutableStateOf<String?>(null) }
     LaunchedEffect(requestedNote, state == SnapState.Idle) {
         if (requestedNote != null && state == SnapState.Idle) {
+            quote = null
             detail = requestedNote
             consumed()
         }
@@ -59,6 +73,18 @@ internal fun YaadScreen(requestedNote: Long?, consumed: () -> Unit, vm: YaadView
     val reminderWarning by vm.reminderWarning.collectAsState()
     val selected = notes.find { it.id == detail }
     var searching by rememberSaveable { mutableStateOf(false) }
+    if (asking && selected == null && state == SnapState.Idle) {
+        AskScreen(notes, { asking = false }, { question ->
+            searchVm.query.value = question
+            searchVm.mode.value = SearchMode.Both
+            asking = false
+            searching = true
+        }, { proof ->
+            detail = proof.source.id
+            quote = proof.quote
+        })
+        return
+    }
     if (searching && selected == null && state == SnapState.Idle) {
         YaadSearch(notes, { searching = false }, { detail = it })
         return
@@ -121,10 +147,11 @@ internal fun YaadScreen(requestedNote: Long?, consumed: () -> Unit, vm: YaadView
                     Modifier.weight(1f), style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
                 if (state == SnapState.Idle) {
                     if (selected == null) {
+                        TextButton(onClick = { asking = true }) { Text("Ask") }
                         TextButton(onClick = { searching = true }) { Text("Search") }
                         Button(onClick = { choosing = true }) { Text("+ Snap") }
                     }
-                    else TextButton(onClick = { detail = null }) { Text(if (searching) "Search" else "All notes") }
+                    else TextButton(onClick = { detail = null }) { Text(if (asking) "Ask" else if (searching) "Search" else "All notes") }
                 }
             }
         }
@@ -133,13 +160,18 @@ internal fun YaadScreen(requestedNote: Long?, consumed: () -> Unit, vm: YaadView
             SnapState.Idle -> if (selected != null) {
                 Column(Modifier.verticalScroll(rememberScrollState()).padding(16.dp),
                     verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                    if (asking) quote?.takeIf { it in selected.searchText() }?.let {
+                        Surface(color = MaterialTheme.colorScheme.tertiaryContainer, shape = MaterialTheme.shapes.medium) {
+                            Text("“$it”", Modifier.fillMaxWidth().padding(12.dp), fontWeight = FontWeight.Bold)
+                        }
+                    }
                     SavedImage(selected, true)
                     Text(selected.title, style = MaterialTheme.typography.headlineSmall)
                     selected.categoryLabel()?.let { Text(it) }
                     NoteDetails(selected)
                     NoteReminders(selected) { old, next -> vm.updateAction(selected.id, old, next) }
-                    Transcript(selected.text)
-                    SimilarNotes(selected, notes, { detail = it })
+                    Transcript(selected.text, highlight = quote.takeIf { asking })
+                    SimilarNotes(selected, notes, { quote = null; detail = it })
                 }
             } else if (notes.isEmpty()) {
                 Column(Modifier.fillMaxSize().padding(20.dp), horizontalAlignment = Alignment.CenterHorizontally,
@@ -279,13 +311,24 @@ private fun ReviewNote(draft: SnapState.Review, vm: YaadViewModel) {
 }
 
 @Composable
-private fun Transcript(text: String, enabled: Boolean = true, edit: ((String) -> Unit)? = null) {
-    var open by rememberSaveable { mutableStateOf(false) }
+private fun Transcript(text: String, enabled: Boolean = true, highlight: String? = null, edit: ((String) -> Unit)? = null) {
+    val start = highlight?.let { text.indexOf(it) } ?: -1
+    var open by rememberSaveable(text, highlight) { mutableStateOf(start >= 0) }
     TextButton(onClick = { open = !open }) {
         Text(if (open) "Hide full text ▴" else "View full text ▾")
     }
     if (open) {
-        if (edit == null) androidx.compose.foundation.text.selection.SelectionContainer { Text(text) }
+        if (edit == null) androidx.compose.foundation.text.selection.SelectionContainer {
+            val background = MaterialTheme.colorScheme.tertiaryContainer
+            val foreground = MaterialTheme.colorScheme.onTertiaryContainer
+            Text(androidx.compose.ui.text.buildAnnotatedString {
+                append(text)
+                if (start >= 0 && highlight != null) addStyle(
+                    androidx.compose.ui.text.SpanStyle(background = background, color = foreground),
+                    start, start + highlight.length
+                )
+            })
+        }
         else OutlinedTextField(text, edit, Modifier.fillMaxWidth(), enabled = enabled,
             label = { Text("Full text") }, minLines = 3, maxLines = 8)
     }
