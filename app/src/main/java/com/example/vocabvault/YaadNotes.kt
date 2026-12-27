@@ -45,16 +45,40 @@ data class Note(
 @Dao
 interface NoteDao {
     @Delete suspend fun delete(note: Note)
-    @Update suspend fun update(note: Note)
-    @Insert suspend fun insert(note: Note): Long
+    @Update suspend fun updateRow(note: Note)
+    @Insert suspend fun insertRow(note: Note): Long
+    @Insert suspend fun saveDates(rows: List<NoteDate>)
+    @Query("DELETE FROM note_dates WHERE noteId = :id") suspend fun clearDates(id: Long)
+    @Query("SELECT * FROM note_dates WHERE month IN (:months)") suspend fun dates(months: List<Int>): List<NoteDate>
+    @Query("SELECT * FROM notes WHERE NOT EXISTS (SELECT 1 FROM note_dates WHERE noteId = notes.id)")
+    suspend fun missingDates(): List<Note>
+
+    @Transaction suspend fun indexMissingDates() {
+        missingDates().forEach { indexDates(it) }
+    }
+    suspend fun indexDates(note: Note) {
+        // A marker prevents reprocessing undated notes on every search.
+        saveDates(note.calendarDates().ifEmpty { listOf(NoteDate(note.id, 0, 0, 0, "")) })
+    }
+    @Transaction suspend fun update(note: Note) {
+        updateRow(note)
+        clearDates(note.id)
+        indexDates(note)
+    }
+    @Transaction suspend fun insert(note: Note): Long {
+        val id = insertRow(note)
+        indexDates(note.copy(id = id))
+        return id
+    }
     @Query("SELECT * FROM notes ORDER BY createdAt DESC, id DESC") fun all(): Flow<List<Note>>
     @Query("SELECT * FROM notes") suspend fun list(): List<Note>
     @Query("SELECT * FROM notes WHERE id = :id") suspend fun byId(id: Long): Note?
 }
 
 @TypeConverters(DetailConverter::class, ActionConverter::class)
-@Database(entities = [Note::class, SearchChunk::class, SearchTest::class, AssistantTask::class], version = 5, exportSchema = false)
+@Database(entities = [Note::class, SearchChunk::class, SearchTest::class, AssistantTask::class, NoteDate::class, ScheduledReminder::class], version = 7, exportSchema = false)
 abstract class NotesDb : RoomDatabase() {
+    abstract fun reminders(): ReminderDao
     abstract fun tasks(): AssistantTaskDao
     abstract fun notes(): NoteDao
     abstract fun search(): SearchDao
@@ -82,6 +106,19 @@ abstract class NotesDb : RoomDatabase() {
                     override fun migrate(db: SupportSQLiteDatabase) {
                         db.execSQL("CREATE TABLE assistant_tasks (id INTEGER PRIMARY KEY AUTOINCREMENT NOT NULL, title TEXT NOT NULL COLLATE NOCASE, due TEXT, done INTEGER NOT NULL)")
                         db.execSQL("CREATE UNIQUE INDEX index_assistant_tasks_title ON assistant_tasks(title)")
+                    }
+                })
+                .addMigrations(object : Migration(5, 6) {
+                    override fun migrate(db: SupportSQLiteDatabase) {
+                        db.execSQL("""CREATE TABLE note_dates (noteId INTEGER NOT NULL, month INTEGER NOT NULL,
+                            day INTEGER NOT NULL, year INTEGER NOT NULL, label TEXT NOT NULL,
+                            PRIMARY KEY(noteId, month, day, year, label),
+                            FOREIGN KEY(noteId) REFERENCES notes(id) ON DELETE CASCADE)""")
+                    }
+                })
+                .addMigrations(object : Migration(6, 7) {
+                    override fun migrate(db: SupportSQLiteDatabase) {
+                        db.execSQL("CREATE TABLE scheduled_reminders (workId TEXT NOT NULL PRIMARY KEY, message TEXT NOT NULL, scheduledAt INTEGER NOT NULL)")
                     }
                 })
                 .build().also { instance = it }

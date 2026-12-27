@@ -10,6 +10,7 @@ import kotlinx.coroutines.flow.*
 import kotlinx.serialization.json.*
 
 internal sealed class AssistantAction(val description: String) {
+    data class Remember(val fact: String) : AssistantAction("Remember for future goals: $fact")
     data class Search(val query: String) : AssistantAction("Search notes for “$query”")
     data class Add(val title: String, val due: String?) :
         AssistantAction("Add task “$title”" + (due?.let { " · due $it" } ?: ""))
@@ -17,7 +18,7 @@ internal sealed class AssistantAction(val description: String) {
         AssistantAction("Notify me about “$message” on ${at.toLocalDate()} at ${at.toLocalTime()}")
 }
 
-private val declarations = listOf(
+internal val assistantDeclarations = listOf(
     FunctionDeclaration("searchNotes", "Look up facts in saved notes, including bills, travel, dates and invitations. Returns up to five passages.",
         mapOf("query" to Schema.string("Specific search terms from the question"))),
     FunctionDeclaration("createTask", "Add an item to the user's task list only when requested. Does not notify.",
@@ -83,28 +84,9 @@ internal class AssistantRunner(private val app: Application, val gate: ApprovalG
         try {
             action = parseAction(call.name, call.args, LocalDateTime.now())
             if (!gate.allow(action)) return result("Declined · ${action.description}", true)
-            return when (action) {
-                is AssistantAction.Search -> {
-                    val sources = withContext(Dispatchers.IO) { gatherNotes(app, action.query) }
-                    log("Searched notes · ${action.query} · ${sources.size} matches")
-                    buildJsonObject {
-                        put("matches", buildJsonArray {
-                            sources.forEach { s -> addJsonObject {
-                                put("title", s.title)
-                                put("date", s.date)
-                                put("passage", s.passage)
-                            } }
-                        })
-                    }
-                }
-                is AssistantAction.Add -> {
-                    val id = NotesDb.open(app).tasks().insert(AssistantTask(action.title, action.due))
-                    result(if (id == -1L) "Task already exists · ${action.title}" else "Added task · ${action.title}")
-                }
-                is AssistantAction.Remind -> result(withContext(Dispatchers.IO) {
-                    app.scheduleAssistantReminder(action.message, action.at)
-                })
-            }
+            val outcome = performAction(app, action)
+            log(outcome.label)
+            return outcome.data
         } catch (e: CancellationException) { throw e }
         catch (e: InvalidAction) { return result(e.message.orEmpty(), true) }
         catch (_: Exception) {
@@ -116,7 +98,7 @@ internal class AssistantRunner(private val app: Application, val gate: ApprovalG
     suspend fun ask(message: String): String {
         val chat = Firebase.ai(backend = GenerativeBackend.googleAI()).generativeModel(
             modelName = CLOUD_MODEL, generationConfig = generationConfig { temperature = 0f },
-            tools = listOf(Tool.functionDeclarations(declarations)),
+            tools = listOf(Tool.functionDeclarations(assistantDeclarations)),
             systemInstruction = content {
                 text("""You are Yaad. Local time is ${LocalDateTime.now().withNano(0)}.
                     Search saved notes for personal facts. Use only returned evidence. If missing, say so.

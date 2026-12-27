@@ -27,13 +27,28 @@ interface AssistantTaskDao {
     suspend fun mark(id: Long, done: Boolean)
 }
 
+@Entity(tableName = "scheduled_reminders")
+data class ScheduledReminder(@PrimaryKey val workId: String, val message: String, val scheduledAt: Long)
+
+@Dao
+interface ReminderDao {
+    @Insert(onConflict = OnConflictStrategy.IGNORE) fun record(row: ScheduledReminder)
+    @Query("SELECT * FROM scheduled_reminders") fun observe(): Flow<List<ScheduledReminder>>
+    @Query("DELETE FROM scheduled_reminders WHERE workId IN (:ids)") suspend fun remove(ids: List<String>)
+}
+
 internal fun reminderKey(message: String, at: LocalDateTime): String =
     "assistant-" + UUID.nameUUIDFromBytes("$at|${message.trim().lowercase()}".toByteArray())
 
-internal fun Context.scheduleAssistantReminder(message: String, at: LocalDateTime): String {
-    if (!notificationsReady()) return "Notifications are off. Reminder not scheduled."
+internal data class ScheduleResult(val message: String, val created: Boolean = false, val failed: Boolean = false)
+
+internal fun Context.scheduleAssistantReminder(message: String, at: LocalDateTime) =
+    enqueueAssistantReminder(message, at).message
+
+internal fun Context.enqueueAssistantReminder(message: String, at: LocalDateTime): ScheduleResult {
+    if (!notificationsReady()) return ScheduleResult("Notifications are off. Reminder not scheduled.", failed = true)
     val wait = Duration.between(Instant.now(), at.atZone(ZoneId.systemDefault()).toInstant())
-    if (wait.isNegative || wait.isZero) return "Time has passed. Reminder not scheduled."
+    if (wait.isNegative || wait.isZero) return ScheduleResult("Time has passed. Reminder not scheduled.", failed = true)
     val request = OneTimeWorkRequestBuilder<AssistantReminderWorker>()
         .setInputData(workDataOf("message" to message))
         .setInitialDelay(wait.toMillis(), TimeUnit.MILLISECONDS).build()
@@ -41,10 +56,14 @@ internal fun Context.scheduleAssistantReminder(message: String, at: LocalDateTim
     val key = reminderKey(message, at)
     manager.enqueueUniqueWork(key, ExistingWorkPolicy.KEEP, request).result.get()
     val active = manager.getWorkInfosForUniqueWork(key).get().filterNot { it.state.isFinished }
+    active.firstOrNull()?.let { work ->
+        NotesDb.open(this).reminders().record(ScheduledReminder(work.id.toString(), message,
+            at.atZone(ZoneId.systemDefault()).toInstant().toEpochMilli()))
+    }
     return when {
-        active.any { it.id == request.id } -> "Reminder scheduled for $at"
-        active.isNotEmpty() -> "Reminder already scheduled for $at"
-        else -> "Could not confirm reminder status."
+        active.any { it.id == request.id } -> ScheduleResult("Reminder scheduled for $at", created = true)
+        active.isNotEmpty() -> ScheduleResult("Reminder already scheduled for $at")
+        else -> ScheduleResult("Could not confirm reminder status.", failed = true)
     }
 }
 

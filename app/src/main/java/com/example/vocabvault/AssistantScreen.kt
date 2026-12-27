@@ -23,6 +23,12 @@ import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
 import androidx.lifecycle.viewmodel.compose.viewModel
 import java.time.LocalDate
+import androidx.activity.compose.BackHandler
+import androidx.work.WorkManager
+import androidx.compose.ui.res.painterResource
+import java.util.UUID
+import java.util.Date
+import java.text.DateFormat
 import kotlinx.coroutines.*
 import kotlinx.coroutines.flow.*
 
@@ -31,6 +37,23 @@ internal data class AssistantLine(val text: String, val user: Boolean = false, v
 internal class AssistantViewModel(app: Application) : AndroidViewModel(app) {
     private val dao = NotesDb.open(app).tasks()
     val tasks = dao.all().stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
+    private val manager = WorkManager.getInstance(app)
+    private val reminderDao = NotesDb.open(app).reminders()
+    private val work = manager.getWorkInfosByTagFlow(AssistantReminderWorker::class.java.name)
+    val reminders = combine(work, reminderDao.observe()) { jobs, rows ->
+        val saved = rows.associateBy { it.workId }
+        val finished = jobs.filter { it.state.isFinished }.map { it.id.toString() }.filter { it in saved }
+        finished.chunked(500).forEach { reminderDao.remove(it) }
+        jobs.filterNot { it.state.isFinished }.map { job ->
+            val id = job.id.toString()
+            saved[id] ?: ScheduledReminder(id, "Earlier reminder · title unavailable", job.nextScheduleTimeMillis)
+        }.sortedBy { it.scheduledAt }
+    }.flowOn(Dispatchers.IO).stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
+
+    fun cancelReminder(id: String) {
+        manager.cancelWorkById(UUID.fromString(id))
+    }
+
     val gate = ApprovalGate()
     var permissionRequest: ApprovalGate.Request? = null
     val messages = MutableStateFlow<List<AssistantLine>>(emptyList())
@@ -65,7 +88,10 @@ internal fun AssistantScreen(vm: AssistantViewModel = viewModel()) {
     val tasks by vm.tasks.collectAsState()
     val context = LocalContext.current
     val keyboard = LocalSoftwareKeyboardController.current
-    var showTasks by rememberSaveable { mutableStateOf(false) }
+    val reminders by vm.reminders.collectAsState()
+    var page by rememberSaveable { mutableStateOf("Assistant") }
+    val showTasks = page == "Tasks"
+    BackHandler(page != "Assistant") { page = "Assistant" }
     var draft by rememberSaveable { mutableStateOf("") }
     val list = rememberLazyListState()
     val permission = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) {
@@ -74,20 +100,29 @@ internal fun AssistantScreen(vm: AssistantViewModel = viewModel()) {
         vm.permissionRequest = null
         if (approved != null && approved === vm.gate.pending.value) approved.answer.complete(true)
     }
-    LaunchedEffect(request, messages.size, showTasks) {
-        if (request != null) showTasks = false
-        if (!showTasks && messages.isNotEmpty()) list.scrollToItem(messages.lastIndex)
+    LaunchedEffect(request, messages.size, page) {
+        if (request != null) page = "Assistant"
+        if (page == "Assistant" && messages.isNotEmpty()) list.scrollToItem(messages.lastIndex)
     }
     Column(Modifier.fillMaxSize().imePadding()) {
         Surface(tonalElevation = 2.dp) {
             Row(Modifier.fillMaxWidth().height(52.dp).padding(horizontal = 16.dp),
                 verticalAlignment = Alignment.CenterVertically) {
-                Text(if (showTasks) "My tasks" else "✨ Yaad Assistant", Modifier.weight(1f),
+                Text(if (page == "Assistant") "✨ Assistant" else page, Modifier.weight(1f),
                     style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
-                TextButton(enabled = request == null, onClick = { showTasks = !showTasks }) {
-                    Text(if (showTasks) "Assistant" else "Tasks (${tasks.count { !it.done }})")
-                }
+                if (page == "Assistant") {
+                    TextButton(enabled = request == null, onClick = { page = "Tasks" }) {
+                        Text("Tasks (${tasks.count { !it.done }})")
+                    }
+                    TextButton(enabled = request == null, onClick = { page = "Reminders" }) {
+                        Text("Reminders (${reminders.size})")
+                    }
+                } else TextButton(onClick = { page = "Assistant" }) { Text("Assistant") }
             }
+        }
+        if (page == "Reminders") {
+            ReminderList(reminders, vm::cancelReminder)
+            return@Column
         }
         if (showTasks) {
             LazyColumn(contentPadding = PaddingValues(12.dp)) {
@@ -158,6 +193,37 @@ internal fun AssistantScreen(vm: AssistantViewModel = viewModel()) {
                     draft = ""
                 }) { Text("Send") }
             }
+        }
+    }
+}
+
+@Composable
+private fun ReminderList(rows: List<ScheduledReminder>, cancel: (String) -> Unit) {
+    var selected by rememberSaveable { mutableStateOf<String?>(null) }
+    val format = remember { DateFormat.getDateTimeInstance(DateFormat.MEDIUM, DateFormat.SHORT) }
+    fun time(row: ScheduledReminder) = if (row.scheduledAt == Long.MAX_VALUE) "Time unavailable"
+        else format.format(Date(row.scheduledAt))
+    rows.find { it.workId == selected }?.let { row ->
+        AlertDialog(onDismissRequest = { selected = null }, title = { Text("Cancel reminder?") },
+            text = { Text("${row.message}\n${time(row)}") },
+            confirmButton = { TextButton(onClick = { selected = null; cancel(row.workId) }) {
+                Text("Cancel reminder", color = MaterialTheme.colorScheme.error)
+            } },
+            dismissButton = { TextButton(onClick = { selected = null }) { Text("Keep") } })
+    }
+    LazyColumn(contentPadding = PaddingValues(16.dp)) {
+        if (rows.isEmpty()) item { Text("No upcoming reminders from Assistant or Goals.") }
+        items(rows, key = { it.workId }) { row ->
+            Row(Modifier.fillMaxWidth().padding(vertical = 8.dp), verticalAlignment = Alignment.CenterVertically) {
+                Column(Modifier.weight(1f)) {
+                    Text(row.message, fontWeight = FontWeight.SemiBold)
+                    Text(time(row), style = MaterialTheme.typography.bodySmall)
+                }
+                IconButton(onClick = { selected = row.workId }) {
+                    Icon(painterResource(R.drawable.ic_yaad_delete), "Cancel ${row.message}", tint = MaterialTheme.colorScheme.error)
+                }
+            }
+            HorizontalDivider()
         }
     }
 }

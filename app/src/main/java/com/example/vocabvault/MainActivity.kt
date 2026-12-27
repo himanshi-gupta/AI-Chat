@@ -88,7 +88,8 @@ private fun MainContainer(selectedTab: Int, requestedNote: Long?, consumed: () -
         TabItem("Hybrid", "🔀"),
         TabItem("Yaad", "📷"),
         TabItem("Meaning Lab", "🧭"),
-        TabItem("Assistant", "✨")
+        TabItem("Assistant", "✨"),
+        TabItem("Goals", "🎯")
     )
 
     Scaffold(
@@ -136,6 +137,7 @@ private fun MainContainer(selectedTab: Int, requestedNote: Long?, consumed: () -
                     OnDeviceChatScreen(onSetup = { selectTab(MODEL_SETUP_TAB) })
                 }
                 8 -> ModelBenchScreen()
+                15 -> Box(Modifier.consumeWindowInsets(innerPadding)) { GoalsScreen() }
                 14 -> Box(Modifier.consumeWindowInsets(innerPadding)) { AssistantScreen() }
                 13 -> Box(Modifier.consumeWindowInsets(innerPadding)) { MeaningLab({ selectTab(MODEL_SETUP_TAB) }) }
                 12 -> Box(Modifier.consumeWindowInsets(innerPadding)) { YaadScreen(requestedNote, consumed) }

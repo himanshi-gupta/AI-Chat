@@ -159,7 +159,7 @@ internal fun YaadSearch(notes: List<Note>, close: () -> Unit, open: (Long) -> Un
                 OutlinedCard(onClick = { open(hit.id) }) {
                     Column(Modifier.fillMaxWidth().padding(12.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
                         Text(note.title, fontWeight = FontWeight.Bold)
-                        Text(note.date ?: java.text.DateFormat.getDateInstance().format(java.util.Date(note.createdAt)),
+                        Text(hit.matchedDate ?: note.date ?: java.text.DateFormat.getDateInstance().format(java.util.Date(note.createdAt)),
                             style = MaterialTheme.typography.labelMedium)
                         Text(excerpt(hit.passage, query), maxLines = 3, overflow = TextOverflow.Ellipsis)
                         val score = hit.score?.let { "Meaning %.2f · ".format(it) }.orEmpty()

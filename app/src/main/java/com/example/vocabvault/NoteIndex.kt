@@ -87,6 +87,7 @@ internal fun Context.indexSoon(rebuild: Boolean = false) {
 class NoteIndexWorker(context: Context, params: WorkerParameters) : CoroutineWorker(context, params) {
     override suspend fun doWork(): Result {
         val app = applicationContext
+        NotesDb.open(app).notes().indexMissingDates()
         val size = app.chunkSize()
         val version = app.indexVersion(size) ?: return Result.success()
         val db = NotesDb.open(app)
@@ -118,7 +119,7 @@ class NoteIndexWorker(context: Context, params: WorkerParameters) : CoroutineWor
 }
 
 internal enum class SearchMode { Words, Meaning, Both }
-internal data class SearchHit(val id: Long, val passage: String, val score: Float?, val words: Int)
+internal data class SearchHit(val id: Long, val passage: String, val score: Float?, val words: Int, val matchedDate: String? = null)
 private val stop = "the and for are was what when where which who how does did can you your have has this that with from about there is a an of to my".split(" ").toSet()
 private val tokens = Regex("[\\p{L}\\p{M}\\p{N}]+")
 internal fun terms(text: String) = tokens.findAll(text.lowercase()).map { it.value }.filterNot { it in stop }.toSet()
@@ -131,7 +132,7 @@ internal fun excerpt(text: String, query: String): String {
 }
 
 internal fun ranked(hits: List<SearchHit>, mode: SearchMode): List<SearchHit> {
-    val words = hits.filter { it.words > 0 }.sortedByDescending { it.words }.distinctBy { it.id }
+    val words = hits.filter { it.words > 0 || it.matchedDate != null }.sortedByDescending { it.words }.distinctBy { it.id }
     val meaning = hits.filter { it.score != null }.sortedByDescending { it.score }.distinctBy { it.id }
     return when (mode) {
         SearchMode.Words -> words
@@ -152,6 +153,30 @@ internal suspend fun Context.searchNotes(query: String, mode: SearchMode): List<
     withContext(Dispatchers.Default) {
         val db = NotesDb.open(this@searchNotes)
         val wanted = terms(query)
+        val dates = datesIn(query)
+        if (dates.isNotEmpty()) {
+            val matches = db.datedNotes(dates)
+            if (matches.isEmpty()) return@withContext emptyList()
+            val size = chunkSize()
+            val version = indexVersion(size)
+            val chunks = if (mode == SearchMode.Words || version == null) emptyMap()
+                else db.search().chunks().filter { it.version == version }.groupBy { it.noteId }
+            val vector = if (chunks.isEmpty()) null else Embedder.forQuery(this@searchNotes, query)
+            val candidates = matches.map { (note, d) ->
+                val parts = chunkText(note.searchText(), size)
+                val part = parts.maxByOrNull { text ->
+                    terms(text).count { it in wanted } + if (datesIn(text).any { it.matches(d) }) 2 else 0
+                }.orEmpty()
+                val stored = chunks[note.id]?.find { it.passage == part }
+                val score = if (stored != null && vector != null) cosine(vector, stored.vector.readVector()) else null
+                SearchHit(note.id, part, score, terms(part).count { it in wanted }, d.displayDate())
+            }
+            // A calendar match remains eligible even while its vector is being indexed.
+            val partial = matches.filter { it.second.year == 0 }.map { it.first.id }.toSet()
+            return@withContext candidates.groupBy { it.id in partial }.values.flatMap { group ->
+                (ranked(group, mode) + group).distinctBy { it.id }
+            }.take(5)
+        }
         val vector = if (mode == SearchMode.Words) null else Embedder.forQuery(this@searchNotes, query)
         val version = indexVersion(chunkSize())
         val hits = mutableListOf<SearchHit>()

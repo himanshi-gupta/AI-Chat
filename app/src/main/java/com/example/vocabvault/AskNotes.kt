@@ -22,7 +22,7 @@ internal sealed interface NotesAnswer {
 }
 
 internal fun selectSources(hits: List<SearchHit>, notes: Map<Long, Note>, limit: Float) =
-    hits.take(5).filter { (it.score ?: -1f) >= limit || it.words >= 2 }
+    hits.take(5).filter { it.matchedDate != null || (it.score ?: -1f) >= limit || it.words >= 2 }
         .mapNotNull { hit -> notes[hit.id]?.let { it to hit.passage } }
         .mapIndexed { i, (note, part) -> NoteSource(i + 1, note.id, note.title, note.date, part) }
 
@@ -147,6 +147,10 @@ internal class AskViewModel(private val app: Application) : AndroidViewModel(app
 
 internal suspend fun gatherNotes(app: Application, question: String): List<NoteSource> {
     val db = NotesDb.open(app)
+    if (datesIn(question).isNotEmpty()) {
+        val hits = app.searchNotes(question, SearchMode.Both)
+        return selectSources(hits, hits.mapNotNull { db.notes().byId(it.id) }.associateBy { it.id }, 0f)
+    }
     val version = app.indexVersion(app.chunkSize()) ?: error("Missing model")
     val indexed = db.search().indexed(version).toSet()
     if (db.notes().list().any { it.id !in indexed }) {
