@@ -42,6 +42,7 @@ android {
 }
 
 dependencies {
+    implementation(libs.kotlinx.serialization.json)
     implementation(libs.room.runtime)
     ksp(libs.room.compiler)
     testImplementation(libs.json)

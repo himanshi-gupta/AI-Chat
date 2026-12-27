@@ -1,5 +1,6 @@
 [versions]
 json = "20240303"
+kotlinxSerializationJson = "1.9.0"
 room = "2.8.5"
 ksp = "2.3.12"
 agp = "9.2.1"
@@ -22,6 +23,7 @@ litertlmAndroid = "0.20.1"
 
 [libraries]
 json = { module = "org.json:json", version.ref = "json" }
+kotlinx-serialization-json = { module = "org.jetbrains.kotlinx:kotlinx-serialization-json", version.ref = "kotlinxSerializationJson" }
 room-runtime = { module = "androidx.room:room-runtime", version.ref = "room" }
 room-compiler = { module = "androidx.room:room-compiler", version.ref = "room" }
 androidx-datastore-preferences = { module = "androidx.datastore:datastore-preferences", version.ref = "datastorePreferences" }

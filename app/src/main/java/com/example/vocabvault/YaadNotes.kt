@@ -53,8 +53,9 @@ interface NoteDao {
 }
 
 @TypeConverters(DetailConverter::class, ActionConverter::class)
-@Database(entities = [Note::class, SearchChunk::class, SearchTest::class], version = 4, exportSchema = false)
+@Database(entities = [Note::class, SearchChunk::class, SearchTest::class, AssistantTask::class], version = 5, exportSchema = false)
 abstract class NotesDb : RoomDatabase() {
+    abstract fun tasks(): AssistantTaskDao
     abstract fun notes(): NoteDao
     abstract fun search(): SearchDao
     companion object {
@@ -75,6 +76,12 @@ abstract class NotesDb : RoomDatabase() {
                     override fun migrate(db: SupportSQLiteDatabase) {
                         db.execSQL("CREATE TABLE chunks (noteId INTEGER NOT NULL, position INTEGER NOT NULL, passage TEXT NOT NULL, vector BLOB NOT NULL, version TEXT NOT NULL, PRIMARY KEY(noteId, position))")
                         db.execSQL("CREATE TABLE search_tests (question TEXT NOT NULL, noteId INTEGER NOT NULL, id INTEGER PRIMARY KEY AUTOINCREMENT NOT NULL)")
+                    }
+                })
+                .addMigrations(object : Migration(4, 5) {
+                    override fun migrate(db: SupportSQLiteDatabase) {
+                        db.execSQL("CREATE TABLE assistant_tasks (id INTEGER PRIMARY KEY AUTOINCREMENT NOT NULL, title TEXT NOT NULL COLLATE NOCASE, due TEXT, done INTEGER NOT NULL)")
+                        db.execSQL("CREATE UNIQUE INDEX index_assistant_tasks_title ON assistant_tasks(title)")
                     }
                 })
                 .build().also { instance = it }

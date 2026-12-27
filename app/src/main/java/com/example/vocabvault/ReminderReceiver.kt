@@ -11,7 +11,7 @@ import kotlinx.coroutines.*
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 
-private const val CHANNEL = "yaad-reminders"
+internal const val CHANNEL = "yaad-reminders"
 private const val FIRE = "yaad.fire"
 private const val DONE = "yaad.done"
 private const val SNOOZE = "yaad.snooze"

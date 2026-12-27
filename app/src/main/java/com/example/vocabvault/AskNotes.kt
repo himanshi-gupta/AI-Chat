@@ -117,23 +117,6 @@ internal class AskViewModel(private val app: Application) : AndroidViewModel(app
         data.value = data.value.copy(draft = text.take(500), stage = AskStage.Idle)
     }
 
-    private suspend fun gather(question: String): List<NoteSource> {
-        val db = NotesDb.open(app)
-        val version = app.indexVersion(app.chunkSize()) ?: error("Missing model")
-        val indexed = db.search().indexed(version).toSet()
-        if (db.notes().list().any { it.id !in indexed }) {
-            val request = OneTimeWorkRequestBuilder<NoteIndexWorker>().build()
-            val manager = WorkManager.getInstance(app)
-            manager.enqueueUniqueWork(INDEX_WORK, ExistingWorkPolicy.APPEND_OR_REPLACE, request)
-            manager.getWorkInfoByIdFlow(request.id).first { it?.state?.isFinished == true }
-            val ready = db.search().indexed(version).toSet()
-            check(db.notes().list().all { it.id in ready })
-        }
-        val hits = app.searchNotes(question, SearchMode.Both)
-        val notes = hits.mapNotNull { db.notes().byId(it.id) }.associateBy { it.id }
-        return selectSources(hits, notes, app.getSharedPreferences("meaning", 0).getFloat("limit", .70f))
-    }
-
     fun send() {
         val old = data.value
         val question = old.draft.trim()
@@ -141,7 +124,7 @@ internal class AskViewModel(private val app: Application) : AndroidViewModel(app
         data.value = old.copy(stage = AskStage.Searching)
         request = viewModelScope.launch {
             try {
-                val sources = withContext(Dispatchers.IO) { gather(question) }
+                val sources = withContext(Dispatchers.IO) { gatherNotes(app, question) }
                 val answer = if (sources.isEmpty()) NotesAnswer.Missing("No passage met the search threshold.")
                 else {
                     data.value = old.copy(stage = AskStage.Reading(sources.size))
@@ -160,4 +143,21 @@ internal class AskViewModel(private val app: Application) : AndroidViewModel(app
             }
         }
     }
+}
+
+internal suspend fun gatherNotes(app: Application, question: String): List<NoteSource> {
+    val db = NotesDb.open(app)
+    val version = app.indexVersion(app.chunkSize()) ?: error("Missing model")
+    val indexed = db.search().indexed(version).toSet()
+    if (db.notes().list().any { it.id !in indexed }) {
+        val request = OneTimeWorkRequestBuilder<NoteIndexWorker>().build()
+        val manager = WorkManager.getInstance(app)
+        manager.enqueueUniqueWork(INDEX_WORK, ExistingWorkPolicy.APPEND_OR_REPLACE, request)
+        manager.getWorkInfoByIdFlow(request.id).first { it?.state?.isFinished == true }
+        val ready = db.search().indexed(version).toSet()
+        check(db.notes().list().all { it.id in ready })
+    }
+    val hits = app.searchNotes(question, SearchMode.Both)
+    val notes = hits.mapNotNull { db.notes().byId(it.id) }.associateBy { it.id }
+    return selectSources(hits, notes, app.getSharedPreferences("meaning", 0).getFloat("limit", .70f))
 }
