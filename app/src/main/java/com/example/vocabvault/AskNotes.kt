@@ -18,7 +18,7 @@ internal data class NoteSource(val number: Int, val id: Long, val title: String,
 internal data class Proof(val source: NoteSource, val quote: String)
 internal sealed interface NotesAnswer {
     data class Grounded(val text: String, val proofs: List<Proof>) : NotesAnswer
-    data class Missing(val reason: String) : NotesAnswer
+    data class Missing(val reason: String, val rejectedCitation: Boolean = false) : NotesAnswer
 }
 
 internal fun selectSources(hits: List<SearchHit>, notes: Map<Long, Note>, limit: Float) =
@@ -52,7 +52,7 @@ internal fun verifiedQuote(source: NoteSource, quote: String): String? {
 }
 
 internal fun checkAnswer(json: String, sources: List<NoteSource>): NotesAnswer {
-    val rejected = NotesAnswer.Missing("I couldn't verify the answer against the quoted passages.")
+    val rejected = NotesAnswer.Missing("I couldn't verify the answer against the quoted passages.", rejectedCitation = true)
     val reply = JSONObject(json)
     if (!reply.getBoolean("found")) return NotesAnswer.Missing("The matching passages don't contain the answer.")
     val answer = (reply.opt("answer") as? String)?.trim().orEmpty()
@@ -91,6 +91,12 @@ private val notesModel by lazy {
     )
 }
 
+internal suspend fun answerFromSources(question: String, sources: List<NoteSource>): NotesAnswer {
+    if (sources.isEmpty()) return NotesAnswer.Missing("No passage met the search threshold.")
+    val reply = notesModel.generateContent(notesPrompt(question, sources))
+    return checkAnswer(reply.text.orEmpty(), sources)
+}
+
 internal data class Exchange(val question: String, val answer: NotesAnswer, val count: Int)
 internal sealed interface AskStage {
     data object Idle : AskStage
@@ -125,12 +131,8 @@ internal class AskViewModel(private val app: Application) : AndroidViewModel(app
         request = viewModelScope.launch {
             try {
                 val sources = withContext(Dispatchers.IO) { gatherNotes(app, question) }
-                val answer = if (sources.isEmpty()) NotesAnswer.Missing("No passage met the search threshold.")
-                else {
-                    data.value = old.copy(stage = AskStage.Reading(sources.size))
-                    val reply = notesModel.generateContent(notesPrompt(question, sources))
-                    checkAnswer(reply.text.orEmpty(), sources)
-                }
+                if (sources.isNotEmpty()) data.value = old.copy(stage = AskStage.Reading(sources.size))
+                val answer = answerFromSources(question, sources)
                 ensureActive()
                 data.value = AskState(history = old.history + Exchange(question, answer, sources.size))
             } catch (e: CancellationException) {

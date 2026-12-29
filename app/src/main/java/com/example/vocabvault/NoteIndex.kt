@@ -149,9 +149,9 @@ internal fun ranked(hits: List<SearchHit>, mode: SearchMode): List<SearchHit> {
     }.take(5)
 }
 
-internal suspend fun Context.searchNotes(query: String, mode: SearchMode): List<SearchHit> =
+internal suspend fun Context.searchNotes(query: String, mode: SearchMode, notebook: NotesDb? = null): List<SearchHit> =
     withContext(Dispatchers.Default) {
-        val db = NotesDb.open(this@searchNotes)
+        val db = notebook ?: NotesDb.open(this@searchNotes)
         val wanted = terms(query)
         val dates = datesIn(query)
         if (dates.isNotEmpty()) {
