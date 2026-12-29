@@ -38,12 +38,12 @@ internal class GoalsViewModel(private val app: Application) : AndroidViewModel(a
     var permissionRequest: ApprovalGate.Request? = null
     private var job: Job? = null
 
-    fun start(goal: String) {
+    fun start(goal: String, voice: Boolean = false) {
         if (data.value.running || goal.isBlank()) return
-        data.value = GoalState(goal = goal, running = true)
+        data.value = GoalState(goal = goal, running = true, voice = voice)
         job = viewModelScope.launch {
             try {
-                val brain = geminiBrain(goal, memory.facts.value)
+                val brain = geminiBrain(goal, memory.facts.value, voice)
                 GoalAgent(brain, ::execute).run(data)
             } catch (e: CancellationException) { throw e }
             catch (_: Exception) { data.update { it.copy(running = false, summary = "Could not start Gemini.") } }
@@ -52,7 +52,7 @@ internal class GoalsViewModel(private val app: Application) : AndroidViewModel(a
 
     fun stop() { job?.cancel() }
 
-    private suspend fun execute(call: GoalCall): Outcome {
+    internal suspend fun execute(call: GoalCall): Outcome {
         if (call.name == "makePlan") {
             val steps = (call.args["steps"] as? JsonArray)?.map {
                 (it as? JsonPrimitive)?.takeIf { p -> p.isString }?.content?.trim().orEmpty()
@@ -98,17 +98,10 @@ internal class GoalsViewModel(private val app: Application) : AndroidViewModel(a
 internal fun GoalsScreen(vm: GoalsViewModel = androidx.lifecycle.viewmodel.compose.viewModel()) {
     val state by vm.state.collectAsState()
     val facts by vm.memory.facts.collectAsState()
-    val pending by vm.gate.pending.collectAsState()
     var memory by rememberSaveable { mutableStateOf(false) }
     var clear by rememberSaveable { mutableStateOf(false) }
     var draft by rememberSaveable { mutableStateOf("") }
     val keyboard = LocalSoftwareKeyboardController.current
-    val context = LocalContext.current
-    val permission = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) {
-        val approved = vm.permissionRequest
-        vm.permissionRequest = null
-        if (approved != null && approved === vm.gate.pending.value) approved.answer.complete(true)
-    }
     BackHandler(memory) { memory = false }
     Column(Modifier.fillMaxSize().imePadding()) {
         Surface(tonalElevation = 2.dp) {
@@ -165,26 +158,7 @@ internal fun GoalsScreen(vm: GoalsViewModel = androidx.lifecycle.viewmodel.compo
         Column(Modifier.padding(horizontal = 16.dp, vertical = 8.dp)) {
             if (state.goal.isNotEmpty()) Text("${state.steps} steps · ${state.tokens} tokens · ${state.approvals} approvals",
                 style = MaterialTheme.typography.labelMedium)
-            pending?.let { req ->
-                OutlinedCard(Modifier.fillMaxWidth()) {
-                    Column(Modifier.padding(12.dp)) {
-                        Text(req.action.description, fontWeight = FontWeight.Bold)
-                        if (req.action is AssistantAction.Remember && facts.size == 20 && req.action.fact !in facts)
-                            Text("This replaces your oldest preference.")
-                        if (req.action is AssistantAction.Remind) Text("Local time · Android may delay delivery.")
-                        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                            OutlinedButton(onClick = { req.answer.complete(false) }) { Text("Don't allow") }
-                            Button(onClick = {
-                                if (req.action is AssistantAction.Remind && Build.VERSION.SDK_INT >= 33 &&
-                                    context.checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED) {
-                                    vm.permissionRequest = req
-                                    permission.launch(Manifest.permission.POST_NOTIFICATIONS)
-                                } else req.answer.complete(true)
-                            }) { Text("Allow") }
-                        }
-                    }
-                }
-            }
+            GoalApproval(vm)
             if (!state.running) {
                 Text("Gemini receives your goal, saved preferences and matching note text, reminders and open tasks.",
                     style = MaterialTheme.typography.bodySmall)
@@ -225,6 +199,38 @@ internal fun formatGoalSummary(raw: String) = buildAnnotatedString {
         body.split("**").forEachIndexed { part, value ->
             if (title || part % 2 == 1) withStyle(bold) { append(value) }
             else append(value)
+        }
+    }
+}
+
+@Composable
+internal fun GoalApproval(vm: GoalsViewModel) {
+    val pending by vm.gate.pending.collectAsState()
+    val facts by vm.memory.facts.collectAsState()
+    val context = LocalContext.current
+    val permission = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) {
+        val approved = vm.permissionRequest
+        vm.permissionRequest = null
+        if (approved != null && approved === vm.gate.pending.value) approved.answer.complete(true)
+    }
+    pending?.let { req ->
+        OutlinedCard(Modifier.fillMaxWidth()) {
+            Column(Modifier.padding(12.dp)) {
+                Text(req.action.description, fontWeight = FontWeight.Bold)
+                if (req.action is AssistantAction.Remember && facts.size == 20 && req.action.fact !in facts)
+                    Text("This replaces your oldest preference.")
+                if (req.action is AssistantAction.Remind) Text("Local time · Android may delay delivery.")
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    OutlinedButton(onClick = { req.answer.complete(false) }) { Text("Don't allow") }
+                    Button(onClick = {
+                        if (req.action is AssistantAction.Remind && Build.VERSION.SDK_INT >= 33 &&
+                            context.checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED) {
+                            vm.permissionRequest = req
+                            permission.launch(Manifest.permission.POST_NOTIFICATIONS)
+                        } else req.answer.complete(true)
+                    }) { Text("Allow") }
+                }
+            }
         }
     }
 }

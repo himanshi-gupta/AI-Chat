@@ -24,7 +24,23 @@ android {
     }
 
     buildTypes {
+        debug {
+            // Private testing only. These two values are recoverable from a debug APK.
+            val env = rootProject.file("voice-server/.env.local")
+            fun setting(name: String): String = if (!env.isFile) "" else env.useLines { lines ->
+                lines.lastOrNull { it.substringBefore('=').trim() == name }
+                    ?.substringAfter('=')?.trim()?.removeSurrounding("'")?.removeSurrounding("\"").orEmpty()
+            }
+            val url = setting("PUBLIC_BASE_URL").takeIf {
+                it.matches(Regex("https://[A-Za-z0-9.-]+(:[0-9]+)?(/[-A-Za-z0-9._/]*)?"))
+            }.orEmpty()
+            val key = setting("PHONE_KEY").takeIf { it.matches(Regex("[-A-Za-z0-9_]{24,}")) }.orEmpty()
+            buildConfigField("String", "VOICE_URL", "\"$url\"")
+            buildConfigField("String", "VOICE_KEY", "\"$key\"")
+        }
         release {
+            buildConfigField("String", "VOICE_URL", "\"\"")
+            buildConfigField("String", "VOICE_KEY", "\"\"")
             isMinifyEnabled = false
             proguardFiles(
                 getDefaultProguardFile("proguard-android-optimize.txt"),
@@ -38,10 +54,12 @@ android {
     }
     buildFeatures {
         compose = true
+        buildConfig = true
     }
 }
 
 dependencies {
+    implementation("io.agora.rtc:full-sdk:4.6.4")
     implementation(libs.kotlinx.serialization.json)
     implementation(libs.room.runtime)
     ksp(libs.room.compiler)
