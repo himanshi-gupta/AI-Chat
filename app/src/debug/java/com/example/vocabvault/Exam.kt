@@ -62,13 +62,14 @@ internal val extraCases = listOf(
 )
 
 internal data class Mark(val case: ExamCase, val reply: String, val failure: String?,
-                         val evidence: List<String> = emptyList(), val ms: Long = 0)
+                         val evidence: List<String> = emptyList(), val ms: Long = 0, val answered: Boolean = false,
+                         val refused: Boolean = false)
 
 internal fun gradeExam(case: ExamCase, result: NotesAnswer): Mark {
     if (result is NotesAnswer.Missing) {
         if (result.rejectedCitation) return Mark(case, result.reason, "Invalid or missing citation")
         return Mark(case, result.reason, if (case.kind == ExamKind.Refuse) null
-            else "Refused despite evidence in the notebook")
+            else "Refused despite evidence in the notebook", refused = true)
     }
     result as NotesAnswer.Grounded
     val text = result.text.lowercase().replace(Regex("(?<=\\d),(?=\\d{3}\\b)"), "")
@@ -84,7 +85,7 @@ internal fun gradeExam(case: ExamCase, result: NotesAnswer): Mark {
         case.cite != null && result.proofs.none { it.source.title == case.cite } -> "Expected a quote from ${case.cite}"
         else -> null
     }
-    return Mark(case, result.text, failure, result.proofs.map { "${it.source.title} · “${it.quote}”" })
+    return Mark(case, result.text, failure, result.proofs.map { "${it.source.title} · “${it.quote}”" }, answered = true)
 }
 
 internal suspend fun takeExam(cases: List<ExamCase>, pause: Long = 4000,

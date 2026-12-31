@@ -17,6 +17,8 @@ internal val examTab = TabItem("Exam", "📝")
 @Composable
 internal fun ExamScreen(vm: ExamViewModel = androidx.lifecycle.viewmodel.compose.viewModel()) {
     val state by vm.state.collectAsState()
+    val judge by vm.judge.collectAsState()
+    var showJudge by rememberSaveable { mutableStateOf(false) }
     var label by rememberSaveable { mutableStateOf("Baseline") }
     var k by rememberSaveable { mutableIntStateOf(5) }
     var extra by rememberSaveable { mutableStateOf(false) }
@@ -33,7 +35,12 @@ internal fun ExamScreen(vm: ExamViewModel = androidx.lifecycle.viewmodel.compose
                 TextButton(onClick = { samples = true }) { Text("10 sample notes") }
             }
         }
-        Column(Modifier.verticalScroll(rememberScrollState()).padding(16.dp),
+        Row(Modifier.fillMaxWidth()) {
+            Tab(!showJudge, { showJudge = false }, Modifier.weight(1f), text = { Text("Exam") })
+            Tab(showJudge, { showJudge = true }, Modifier.weight(1f), text = { Text("Judge") })
+        }
+        if (showJudge) JudgePanel(vm, judge, state.busy)
+        else Column(Modifier.verticalScroll(rememberScrollState()).padding(16.dp),
             verticalArrangement = Arrangement.spacedBy(10.dp)) {
             Text("Tests Ask with sample notes only. Gemini needs internet. Allow a few minutes.",
                 style = MaterialTheme.typography.bodySmall)
@@ -56,7 +63,7 @@ internal fun ExamScreen(vm: ExamViewModel = androidx.lifecycle.viewmodel.compose
                     TextButton(onClick = vm::stop) { Text("Stop") }
                 }
                 LinearProgressIndicator(progress = { state.position.toFloat() / state.total }, Modifier.fillMaxWidth())
-            } else Button(onClick = { vm.run(label, k, extra) }, modifier = Modifier.fillMaxWidth()) {
+            } else Button(enabled = !judge.busy, onClick = { vm.run(label, k, extra) }, modifier = Modifier.fillMaxWidth()) {
                 Text("Run exam · $total questions")
             }
             state.error?.let { Text(it, color = error) }
