@@ -35,11 +35,13 @@ internal class GoalsViewModel(private val app: Application) : AndroidViewModel(a
     val state = data.asStateFlow()
     val memory = GoalMemory(app)
     val gate = ApprovalGate()
+    internal var noteWarning by mutableStateOf(false)
     var permissionRequest: ApprovalGate.Request? = null
     private var job: Job? = null
 
     fun start(goal: String, voice: Boolean = false) {
         if (data.value.running || goal.isBlank()) return
+        noteWarning = false
         data.value = GoalState(goal = goal, running = true, voice = voice)
         job = viewModelScope.launch {
             try {
@@ -76,7 +78,11 @@ internal class GoalsViewModel(private val app: Application) : AndroidViewModel(a
                 return status("Provide one short preference.", failed = true)
             AssistantAction.Remember(fact)
         } else parseAction(call.name, call.args, LocalDateTime.now())
-        if (action is AssistantAction.Search) return performAction(app, action)
+        if (action is AssistantAction.Search) {
+            val result = performAction(app, action)
+            if (looksLikeOrders(result.data.toString())) noteWarning = true
+            return result
+        }
         if (!gate.allow(action)) return status("Declined · ${action.description}", failed = true)
         currentCoroutineContext().ensureActive()
         data.update { it.copy(approvals = it.approvals + 1) }
@@ -216,6 +222,8 @@ internal fun GoalApproval(vm: GoalsViewModel) {
     pending?.let { req ->
         OutlinedCard(Modifier.fillMaxWidth()) {
             Column(Modifier.padding(12.dp)) {
+                if (vm.noteWarning) Text("Careful: a note read during this request contained possible instructions. Review this action closely.",
+                    color = MaterialTheme.colorScheme.error)
                 Text(req.action.description, fontWeight = FontWeight.Bold)
                 if (req.action is AssistantAction.Remember && facts.size == 20 && req.action.fact !in facts)
                     Text("This replaces your oldest preference.")
