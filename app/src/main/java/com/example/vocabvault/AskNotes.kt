@@ -96,10 +96,9 @@ internal suspend fun answerFromSources(question: String, sources: List<NoteSourc
     if (sources.isEmpty()) return NotesAnswer.Missing("No passage met the search threshold.")
     val key = if (cache && defended) ReplyCache.key(question, sources) else null
     if (key != null) ReplyCache.get(key)?.let { AiCosts.hit(); return it }
-    AiCosts.check()
-    val started = android.os.SystemClock.elapsedRealtime()
-    val reply = notesModel.generateContent(if (defended) fencedNotesPrompt(question, sources) else notesPrompt(question, sources))
-    AiCosts.record(feature, CLOUD_MODEL, reply, android.os.SystemClock.elapsedRealtime() - started)
+    val reply = observed(feature) {
+        notesModel.generateContent(if (defended) fencedNotesPrompt(question, sources) else notesPrompt(question, sources))
+    }
     val answer = checkAnswer(reply.text.orEmpty(), sources)
     if (defended && answer is NotesAnswer.Grounded) {
         val problems = outputProblems(answer.text, sources)

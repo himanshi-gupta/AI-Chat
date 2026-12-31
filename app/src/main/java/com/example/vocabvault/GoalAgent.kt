@@ -89,9 +89,7 @@ internal fun geminiBrain(goal: String, facts: List<String>, voice: Boolean = fal
         val message = if (results.isEmpty()) content { text(goal) } else content {
             results.forEach { (call, data) -> part(FunctionResponsePart(call.name, data, call.id)) }
         }
-        AiCosts.check()
-        val reply = chat.sendMessage(message)
-        AiCosts.record("Goals", CLOUD_MODEL, reply)
+        val reply = observed("Goals") { chat.sendMessage(message) }
         GoalTurn(reply.text, reply.functionCalls.map { GoalCall(it.name, it.args, it.id) },
             reply.usageMetadata?.totalTokenCount ?: 0)
     }

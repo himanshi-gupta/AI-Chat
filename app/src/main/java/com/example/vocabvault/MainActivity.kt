@@ -91,7 +91,7 @@ private fun MainContainer(selectedTab: Int, requestedNote: Long?, consumed: () -
         TabItem("Assistant", "✨"),
         TabItem("Goals", "🎯"),
         TabItem("Talk", "🎙️")
-    ) + listOfNotNull(examTab, attackTab, costsTab)
+    ) + listOfNotNull(examTab, attackTab, costsTab, healthTab)
 
     Scaffold(
         bottomBar = {
@@ -138,6 +138,7 @@ private fun MainContainer(selectedTab: Int, requestedNote: Long?, consumed: () -
                     OnDeviceChatScreen(onSetup = { selectTab(MODEL_SETUP_TAB) })
                 }
                 8 -> ModelBenchScreen()
+                20 -> Box(Modifier.consumeWindowInsets(innerPadding)) { HealthScreen() }
                 19 -> Box(Modifier.consumeWindowInsets(innerPadding)) { CostsScreen() }
                 18 -> Box(Modifier.consumeWindowInsets(innerPadding)) { AttackScreen() }
                 17 -> Box(Modifier.consumeWindowInsets(innerPadding)) { ExamScreen() }

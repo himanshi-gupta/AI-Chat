@@ -158,7 +158,10 @@ internal fun AssistantScreen(vm: AssistantViewModel = viewModel()) {
                     color = MaterialTheme.colorScheme.onSurfaceVariant)
                 else if (line.user) Card(colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.primaryContainer)) {
                     Text(line.text, Modifier.padding(12.dp))
-                } else Text(line.text)
+                } else {
+                    Text(line.text)
+                    AnswerFeedbackButtons("Assistant", line.text)
+                }
             }
         }
         if (busy && request == null) LinearProgressIndicator(Modifier.fillMaxWidth())

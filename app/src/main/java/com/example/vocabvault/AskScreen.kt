@@ -48,6 +48,7 @@ internal fun AskScreen(notes: List<Note>, close: () -> Unit, search: (String) ->
                     when (val answer = exchange.answer) {
                         is NotesAnswer.Grounded -> {
                             Card(Modifier.fillMaxWidth()) { Text(answer.text, Modifier.padding(14.dp)) }
+                            AnswerFeedbackButtons("Ask notes", exchange.question + answer.text)
                             Text("From your notes", style = MaterialTheme.typography.labelLarge)
                             answer.proofs.forEach { proof ->
                                 val s = proof.source

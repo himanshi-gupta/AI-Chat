@@ -193,6 +193,7 @@ private fun NativeTalk(vm: GoalsViewModel = androidx.lifecycle.viewmodel.compose
                 GoalApproval(vm)
                 reply?.let {
                     TalkCard("Reply", formatGoalSummary(it).text)
+                    AnswerFeedbackButtons("Talk", state.goal + it)
                     if (ready) Row {
                         TextButton(onClick = { speak(it) }) { Text("Replay") }
                         TextButton(onClick = { speaker?.stop() }) { Text("Stop speaking") }

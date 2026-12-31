@@ -157,7 +157,10 @@ internal fun GoalsScreen(vm: GoalsViewModel = androidx.lifecycle.viewmodel.compo
                     style = MaterialTheme.typography.bodyMedium)
             }
             state.summary?.let { summary ->
-                item { GoalCard("Summary", remember(summary) { formatGoalSummary(summary) }) }
+                item {
+                    GoalCard("Summary", remember(summary) { formatGoalSummary(summary) })
+                    AnswerFeedbackButtons("Goals", state.goal + summary)
+                }
                 item { GoalCard("What really changed", AnnotatedString(state.changes.joinToString("\n").ifBlank { "Nothing was changed" })) }
             }
         }
