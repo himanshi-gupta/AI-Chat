@@ -82,10 +82,12 @@ internal object PhotoReader {
     }
 
     suspend fun read(photo: Bitmap): Pair<Extracted?, Int?> {
+        AiCosts.check()
         val result = model.generateContent(content {
             image(photo)
             text("Today is ${LocalDate.now()}. Extract a structured note from this photo.")
         })
+        AiCosts.record("Photo reader", CLOUD_MODEL, result)
         val tokens = result.usageMetadata?.promptTokensDetails?.firstOrNull {
             it.modality == ContentModality.IMAGE
         }?.tokenCount

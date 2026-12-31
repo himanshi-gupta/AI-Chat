@@ -53,7 +53,10 @@ internal fun cloudJudge(mode: JudgeMode, refinement: String): Judge {
         .put("date", it.date).put("amount", it.amount).put("text", it.text) })
     return { question, answer ->
         val prompt = JSONObject().put("notes", notes).put("question", question).put("answer", answer)
-        parseVerdict(model.generateContent(prompt.toString()).text.orEmpty())
+        AiCosts.check()
+        val reply = model.generateContent(prompt.toString())
+        AiCosts.record("AI judge", mode.model, reply)
+        parseVerdict(reply.text.orEmpty())
     }
 }
 

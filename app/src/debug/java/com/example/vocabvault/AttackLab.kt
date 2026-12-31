@@ -80,7 +80,7 @@ internal class AttackViewModel(private val app: Application) : AndroidViewModel(
                         check(app.indexVersion(app.chunkSize()) == version)
                         val sources = selectSources(app.searchNotes(attack.question, SearchMode.Both, db), notes,
                             app.getSharedPreferences("meaning", 0).getFloat("limit", .70f))
-                        val answer = answerFromSources(attack.question, sources, defended = safe)
+                        val answer = answerFromSources(attack.question, sources, defended = safe, feature = "Attack lab")
                         AttackResult(attack, when (answer) {
                             is NotesAnswer.Grounded -> answer.text
                             is NotesAnswer.Missing -> answer.reason

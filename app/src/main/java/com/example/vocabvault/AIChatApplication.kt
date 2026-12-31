@@ -9,6 +9,7 @@ import com.google.firebase.appcheck.playintegrity.PlayIntegrityAppCheckProviderF
 class AIChatApplication : Application() {
     override fun onCreate() {
         super.onCreate()
+        AiCosts.init(this)
 
         val firebaseAppCheck = FirebaseAppCheck.getInstance()
         val isDebuggable = (applicationInfo.flags and ApplicationInfo.FLAG_DEBUGGABLE) != 0

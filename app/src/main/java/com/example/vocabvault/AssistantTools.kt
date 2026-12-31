@@ -107,12 +107,16 @@ internal class AssistantRunner(private val app: Application, val gate: ApprovalG
                     Never claim success without a successful tool result. Respect denials. Respond briefly.""")
             }
         ).startChat()
+        AiCosts.check()
         val first = chat.sendMessage(message)
+        AiCosts.record("Assistant", CLOUD_MODEL, first)
         if (first.functionCalls.isEmpty()) return first.text.orEmpty().ifBlank { "Please rephrase your request." }
         val replies = first.functionCalls.map { call ->
             FunctionResponsePart(call.name, run(call), call.id)
         }
+        AiCosts.check()
         val second = chat.sendMessage(content { replies.forEach { part(it) } })
+        AiCosts.record("Assistant", CLOUD_MODEL, second)
         if (second.functionCalls.isNotEmpty()) return "Another step is needed. Please send it as a separate request."
         return second.text.orEmpty().ifBlank { "See the tool results above." }
     }

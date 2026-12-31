@@ -78,6 +78,7 @@ private val notesModel by lazy {
                 and a verbatim quote of 1 to 19 words from a single field. Preserve numbers and negations.""")
         },
         generationConfig = generationConfig {
+            maxOutputTokens = 300
             temperature = 0f
             responseMimeType = "application/json"
             responseSchema = Schema.obj(mapOf(
@@ -91,14 +92,20 @@ private val notesModel by lazy {
     )
 }
 
-internal suspend fun answerFromSources(question: String, sources: List<NoteSource>, defended: Boolean = true): NotesAnswer {
+internal suspend fun answerFromSources(question: String, sources: List<NoteSource>, defended: Boolean = true, cache: Boolean = false, feature: String = "Ask notes"): NotesAnswer {
     if (sources.isEmpty()) return NotesAnswer.Missing("No passage met the search threshold.")
+    val key = if (cache && defended) ReplyCache.key(question, sources) else null
+    if (key != null) ReplyCache.get(key)?.let { AiCosts.hit(); return it }
+    AiCosts.check()
+    val started = android.os.SystemClock.elapsedRealtime()
     val reply = notesModel.generateContent(if (defended) fencedNotesPrompt(question, sources) else notesPrompt(question, sources))
+    AiCosts.record(feature, CLOUD_MODEL, reply, android.os.SystemClock.elapsedRealtime() - started)
     val answer = checkAnswer(reply.text.orEmpty(), sources)
     if (defended && answer is NotesAnswer.Grounded) {
         val problems = outputProblems(answer.text, sources)
         if (problems.isNotEmpty()) return NotesAnswer.Missing("I stopped this answer because it contained ${problems.first()}.")
     }
+    if (key != null && answer is NotesAnswer.Grounded) ReplyCache.put(key, answer)
     return answer
 }
 
@@ -137,11 +144,13 @@ internal class AskViewModel(private val app: Application) : AndroidViewModel(app
             try {
                 val sources = withContext(Dispatchers.IO) { gatherNotes(app, question) }
                 if (sources.isNotEmpty()) data.value = old.copy(stage = AskStage.Reading(sources.size))
-                val answer = answerFromSources(question, sources)
+                val answer = answerFromSources(question, sources, cache = true)
                 ensureActive()
                 data.value = AskState(history = old.history + Exchange(question, answer, sources.size))
             } catch (e: CancellationException) {
                 throw e
+            } catch (e: OverBudget) {
+                data.value = old.copy(stage = AskStage.Failed(e.message.orEmpty()))
             } catch (_: Exception) {
                 ensureActive()
                 val message = if (data.value.stage is AskStage.Reading) "Couldn't get an answer from Gemini. Check your connection and try again."

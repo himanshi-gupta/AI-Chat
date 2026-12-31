@@ -104,7 +104,7 @@ internal class ExamViewModel(private val app: Application) : AndroidViewModel(ap
                     takeExam(cases, progress = { n -> data.update { it.copy(position = n) } }) { q ->
                         check(app.indexVersion(app.chunkSize()) == version)
                         val hits = app.searchNotes(q, SearchMode.Both, db).take(k)
-                        answerFromSources(q, selectSources(hits, notes, limit))
+                        answerFromSources(q, selectSources(hits, notes, limit), feature = "Exam")
                     }
                 } finally { db.close() }
                 ensureActive()
