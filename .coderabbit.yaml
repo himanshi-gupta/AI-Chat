@@ -1,0 +1,15 @@
+language: en-US
+reviews:
+  profile: chill
+  auto_review:
+    enabled: true
+  path_instructions:
+    - path: "app/src/main/**/*.kt"
+      instructions: |
+        Check that cloud generation goes through observed or observedStream and AiToolkit.
+        Flag logging of prompts, answers, note text, credentials, and exception messages.
+        Amounts and dates displayed as facts must come from Room.
+        AI-proposed changes to user data must require ApprovalGate.
+    - path: "app/src/test/**/*.kt"
+      instructions: |
+        JVM tests must not access the network or a real model. Prefer fakes.

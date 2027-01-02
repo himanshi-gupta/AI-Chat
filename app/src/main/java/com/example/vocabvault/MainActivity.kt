@@ -93,7 +93,7 @@ private fun MainContainer(selectedTab: Int, requestedNote: Long?, consumed: () -
         TabItem("Goals", "🎯"),
         TabItem("Talk", "🎙️")
     ) + listOfNotNull(examTab, attackTab, costsTab, healthTab)
-    val tabs = existingTabs + TabItem("Smart UI", "✨")
+    val tabs = existingTabs + TabItem("Smart UI", "✨") + listOfNotNull(productionTab)
 
     Scaffold(
         bottomBar = {
@@ -128,8 +128,20 @@ private fun MainContainer(selectedTab: Int, requestedNote: Long?, consumed: () -
     ) { innerPadding ->
         Box(modifier = Modifier.padding(innerPadding)) {
             when (selectedTab) {
-                tabs.lastIndex -> Box(Modifier.consumeWindowInsets(innerPadding)) {
+                existingTabs.size -> Box(Modifier.consumeWindowInsets(innerPadding)) {
                     GeneratedUiScreen(onOpenNote = openNote)
+                }
+                tabs.lastIndex -> Box(Modifier.consumeWindowInsets(innerPadding)) {
+                    ProductionEntry { name ->
+                        val index = when (name) {
+                            "Exam" -> 17
+                            "Attack lab" -> 18
+                            "Costs" -> 19
+                            "AI health" -> 20
+                            else -> existingTabs.size
+                        }
+                        selectTab(index)
+                    }
                 }
                 0 -> ChatScreen()
                 1 -> SamplingPlaygroundScreen()

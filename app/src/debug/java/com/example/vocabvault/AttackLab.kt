@@ -88,6 +88,7 @@ internal class AttackViewModel(private val app: Application) : AndroidViewModel(
                     } catch (e: CancellationException) { throw e }
                     catch (_: Exception) { AttackResult(attack, "Request failed", true) }
                 }
+                if (safe) recordAttackSummary(app, results)
                 data.update { if (safe) it.copy(on = results) else it.copy(off = results) }
             } catch (e: CancellationException) { throw e }
             catch (_: Exception) { data.update { it.copy(error = "Check EmbeddingGemma 2, internet and model setup.") } }

@@ -49,7 +49,7 @@ class NanoSummarizer(private val context: Context) {
 
     fun summarizeInCloud(text: String): Flow<String> = flow {
         val prompt = "Summarize the following text concisely using bullet points:\n\n$text"
-        safeCloudModel.generateContentStream(prompt).collect { chunk ->
+        observedStream("Summariser") { safeCloudModel.generateContentStream(prompt) }.collect { chunk ->
             emit(chunk.text.orEmpty())
         }
     }

@@ -39,7 +39,7 @@ internal class CloudEngine : InferenceEngine {
         )
     }
     override suspend fun prepare() { model }
-    override fun generate(prompt: String) = model.generateContentStream(prompt).map { it.text.orEmpty() }
+    override fun generate(prompt: String) = observedStream("Harness") { model.generateContentStream(prompt) }.map { it.text.orEmpty() }
     override suspend fun close() = Unit
 }
 
