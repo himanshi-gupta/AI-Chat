@@ -82,7 +82,7 @@ class ChatViewModel(application: Application) : AndroidViewModel(application) {
 
                 // Step 2: Stream content with stream retry policy (retries only before text arrives)
                 var accumulatedReply = ""
-                generativeModel.generateContentStreamWithRetry(currentPrompt) { chunk ->
+                generativeModel.generateContentStreamWithRetry(currentPrompt, "AI chat") { chunk ->
                     if (measuredTtftMs == null) {
                         measuredTtftMs = mark.elapsedNow().inWholeMilliseconds
                     }

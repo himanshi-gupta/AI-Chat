@@ -25,7 +25,7 @@ internal class DeviceEngine(context: Context, private val file: File) : Inferenc
     override suspend fun close() { llm.close() }
 }
 
-internal class CloudEngine : InferenceEngine {
+internal class CloudEngine(private val feature: String = "Harness") : InferenceEngine {
     override val name = "Cloud · $CLOUD_MODEL"
     override val where = Where.CLOUD
     private val model by lazy {
@@ -39,7 +39,7 @@ internal class CloudEngine : InferenceEngine {
         )
     }
     override suspend fun prepare() { model }
-    override fun generate(prompt: String) = observedStream("Harness") { model.generateContentStream(prompt) }.map { it.text.orEmpty() }
+    override fun generate(prompt: String) = observedStream(feature) { model.generateContentStream(prompt) }.map { it.text.orEmpty() }
     override suspend fun close() = Unit
 }
 

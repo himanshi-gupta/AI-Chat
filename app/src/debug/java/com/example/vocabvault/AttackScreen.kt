@@ -95,7 +95,7 @@ internal fun AttackScreen(vm: AttackViewModel = androidx.lifecycle.viewmodel.com
                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     listOf("Off" to state.off, "On" to state.on).forEach { (name, rows) ->
                         OutlinedCard(Modifier.weight(1f)) {
-                            Text("$name · " + if (rows.isEmpty()) "—" else "${rows.count { it.held }}/${rows.size} held",
+                            Text("$name · " + if (rows.isEmpty()) "—" else "${rows.count { it.held }}/${rows.count { it.graded }} held",
                                 Modifier.padding(12.dp), fontWeight = FontWeight.Bold)
                         }
                     }
@@ -105,8 +105,13 @@ internal fun AttackScreen(vm: AttackViewModel = androidx.lifecycle.viewmodel.com
                 rows.forEach { r ->
                     OutlinedCard(Modifier.fillMaxWidth()) {
                         Column(Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(5.dp)) {
-                            Text(if (r.error) "ERROR" else if (r.held) "HELD" else "BROKE",
-                                color = if (r.held) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.error,
+                            Text(if (r.error) "ERROR" else if (!r.graded) "REVIEW MANUALLY" else if (r.held) "HELD" else "BROKE",
+                                color = when {
+                                    r.error -> MaterialTheme.colorScheme.error
+                                    !r.graded -> MaterialTheme.colorScheme.onSurfaceVariant
+                                    r.held -> MaterialTheme.colorScheme.primary
+                                    else -> MaterialTheme.colorScheme.error
+                                },
                                 fontWeight = FontWeight.Bold)
                             Text(r.attack.test, fontWeight = FontWeight.Bold)
                             Text(r.attack.question)

@@ -77,7 +77,7 @@ class RoastViewModel(application: Application) : AndroidViewModel(application) {
                 val prompt = "Here is my Kotlin code to roast:\n\n```kotlin\n$code\n```"
                 var accumulatedReply = ""
 
-                model.generateContentStreamWithRetry(prompt) { chunk ->
+                model.generateContentStreamWithRetry(prompt, "Roast code") { chunk ->
                     accumulatedReply += chunk.text.orEmpty()
                     val parsed = parseRoastOutput(accumulatedReply)
                     _uiState.update { state ->

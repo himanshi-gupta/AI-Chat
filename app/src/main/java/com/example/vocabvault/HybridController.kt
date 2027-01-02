@@ -43,7 +43,7 @@ internal class HybridController(private val app: Context, private val scope: Cor
     private var engine: DeviceEngine? = null
     private var file: File? = null
     private var job: Job? = null
-    private val cloud = CloudEngine()
+    private val cloud = CloudEngine("Hybrid")
     val busy get() = reply.value.running || lock.isLocked
 
     fun setPolicy(value: CloudPolicy) {

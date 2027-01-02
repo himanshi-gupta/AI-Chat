@@ -97,7 +97,7 @@ internal suspend fun answerFromSources(question: String, sources: List<NoteSourc
     return AiToolkit.shared.groundedAnswer(sources, defended,
         cached = { key?.let { ReplyCache.get(it) }?.also { AiCosts.hit() } },
         save = { answer -> if (key != null) ReplyCache.put(key, answer) },
-        friendlyErrors = feature !in setOf("Exam", "Attack lab")
+        friendlyErrors = false
     ) {
         observed(feature) {
             notesModel.generateContent(if (defended) fencedNotesPrompt(question, sources) else notesPrompt(question, sources))

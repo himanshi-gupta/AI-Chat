@@ -26,6 +26,11 @@ sealed interface AiError {
         override val isRetriable = true
     }
 
+    data object BudgetExceeded : AiError {
+        override val message = "Today's AI budget is used. Try again tomorrow or adjust the daily limit."
+        override val isRetriable = false
+    }
+
     data object Timeout : AiError {
         override val message = "Request timed out after 30 seconds."
         override val isRetriable = true
@@ -59,6 +64,7 @@ sealed interface AiError {
 fun Throwable.toAiError(): AiError {
     val msg = localizedMessage ?: message ?: ""
     return when {
+        this is OverBudget -> AiError.BudgetExceeded
         this is TimeoutCancellationException -> AiError.Timeout
         this is CancellationException -> throw this
         this is UnknownHostException || this is SocketTimeoutException || this is IOException -> AiError.NetworkOffline
@@ -108,6 +114,8 @@ suspend fun <T> withRetry(
             } else {
                 throw e
             }
+        } catch (e: OverBudget) {
+            throw e
         } catch (e: Throwable) {
             val aiError = e.toAiError()
             if (!aiError.isRetriable) {
@@ -153,6 +161,7 @@ fun safeModel(model: GenerativeModel, timeoutMs: Long = 30_000L): SafeModel {
 
 suspend fun SafeModel.generateContentStreamWithRetry(
     prompt: String,
+    feature: String,
     onChunk: suspend (GenerateContentResponse) -> Unit
 ) {
     var textArrived = false
@@ -161,7 +170,7 @@ suspend fun SafeModel.generateContentStreamWithRetry(
         if (textArrived) {
             return@withRetry
         }
-        generateContentStream(prompt).collect { chunk ->
+        observedStream(feature) { generateContentStream(prompt) }.collect { chunk ->
             textArrived = true
             onChunk(chunk)
         }

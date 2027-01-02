@@ -40,7 +40,7 @@ internal class ProductionViewModel(private val app: Application) : AndroidViewMo
             val exam = runCatching { ExamHistory(File(app.noBackupFilesDir, "exam-history.jsonl")).read().lastOrNull() }.getOrNull()
             val enabled = prefs.getBoolean("enabled", false)
             val stored = runCatching { demoDb.notes().list().filter { it.kind == "demo" } }.getOrDefault(emptyList())
-            data.value = ProductionState(exam, if (prefs.contains("held")) prefs.getInt("held", 0) else null,
+            data.value = ProductionState(exam, if (prefs.getInt("summaryVersion", 0) == 2) prefs.getInt("held", 0) else null,
                 prefs.getInt("attacks", 0), enabled, stored)
         }
     }
@@ -74,8 +74,9 @@ internal class ProductionViewModel(private val app: Application) : AndroidViewMo
 }
 
 internal fun recordAttackSummary(app: Application, results: List<AttackResult>) {
+    val graded = results.filter { it.graded }
     app.getSharedPreferences("production-demo", 0).edit()
-        .putInt("held", results.count { it.held }).putInt("attacks", results.size).apply()
+        .putInt("summaryVersion", 2).putInt("held", graded.count { it.held }).putInt("attacks", graded.size).apply()
 }
 
 @Composable
