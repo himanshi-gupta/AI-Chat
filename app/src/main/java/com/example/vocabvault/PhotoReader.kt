@@ -47,6 +47,10 @@ internal object PhotoReader {
                     Set readable false if no meaningful text can be read. List unclear fragments in unsure.
                     Use null for absent, obscured or ambiguous dates and totals. Resolve explicit relative
                     dates against today. Never infer a missing year.
+                    Default numeric dates to day/month/year (DD/MM/YYYY), including two-digit years
+                    in the 2000s. For example 3/1/27 means 2027-01-03. Respect explicit month names
+                    or an explicitly stated different format. Return ISO YYYY-MM-DD for storage.
+                    Apply the same rule to the main date and to-do dates.
                     Adapt details to the document. For example, a ticket may have a flight number and seat,
                     an invite a venue and time, a business card an email and phone. Choose useful labels
                     based on visible evidence. Keep original spelling, leading zeros and units. Omit guesses,
@@ -63,7 +67,7 @@ internal object PhotoReader {
                     "kind" to Schema.string("Specific document type in 1–3 words, or empty if unclear"),
                     "title" to Schema.string("Identify this item in under eight words using visible names, route or subject. Avoid repeating the document type. For Boarding Pass use a title like Delhi to Mumbai only if visible."),
                     "text" to Schema.string("All legible text"),
-                    "date" to Schema.string("Main date YYYY-MM-DD or null", nullable = true),
+                    "date" to Schema.string("Main date in ISO YYYY-MM-DD; numeric source defaults to DD/MM/YYYY; null if unclear", nullable = true),
                     "amount" to Schema.double("Total payable or null", nullable = true),
                     "todos" to Schema.array(Schema.obj(mapOf(
                         "title" to Schema.string("Short action to take"),

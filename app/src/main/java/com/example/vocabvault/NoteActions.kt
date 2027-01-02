@@ -18,12 +18,12 @@ internal fun Note.actions() = reminders.ifEmpty {
 internal fun Note.withActions(items: List<NoteAction>) =
     copy(reminders = items, todos = items.joinToString("\n") { it.title })
 
-internal fun suggestedActions(array: JSONArray, now: LocalDateTime = LocalDateTime.now()) =
+internal fun suggestedActions(array: JSONArray, now: LocalDateTime = LocalDateTime.now(), sourceText: String = "") =
     (0 until array.length()).mapNotNull { i ->
         val obj = array.optJSONObject(i)
         val title = ((obj?.opt("title") ?: array.opt(i)) as? String)?.trim().orEmpty()
         if (title.isEmpty() || obj?.optBoolean("completed") == true) return@mapNotNull null
-        val date = obj?.optString("date")?.let(::validDate)
+        val date = obj?.optString("date")?.let { extractedNoteDate(it, sourceText) }
         val time = obj?.optString("time")?.takeIf { it.matches(Regex("([01]\\d|2[0-3]):[0-5]\\d")) }
         if (date != null && LocalDate.parse(date).atTime(time?.let { LocalTime.parse(it) } ?: LocalTime.MAX) <= now)
             return@mapNotNull null

@@ -61,7 +61,8 @@ class MainActivity : ComponentActivity() {
 
         setContent {
             AIChatTheme {
-                MainContainer(selectedTab, requestedNote, { requestedNote = null }) { selectedTab = it }
+                MainContainer(selectedTab, requestedNote, { requestedNote = null },
+                    { requestedNote = it; selectedTab = 12 }) { selectedTab = it }
             }
         }
     }
@@ -71,9 +72,9 @@ data class TabItem(val title: String, val emoji: String)
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-private fun MainContainer(selectedTab: Int, requestedNote: Long?, consumed: () -> Unit, selectTab: (Int) -> Unit) {
+private fun MainContainer(selectedTab: Int, requestedNote: Long?, consumed: () -> Unit, openNote: (Long) -> Unit, selectTab: (Int) -> Unit) {
 
-    val tabs = listOf(
+    val existingTabs = listOf(
         TabItem("AI Chat", "💬"),
         TabItem("Sampling", "🎛️"),
         TabItem("Roast Code", "🔥"),
@@ -92,6 +93,7 @@ private fun MainContainer(selectedTab: Int, requestedNote: Long?, consumed: () -
         TabItem("Goals", "🎯"),
         TabItem("Talk", "🎙️")
     ) + listOfNotNull(examTab, attackTab, costsTab, healthTab)
+    val tabs = existingTabs + TabItem("Smart UI", "✨")
 
     Scaffold(
         bottomBar = {
@@ -126,6 +128,9 @@ private fun MainContainer(selectedTab: Int, requestedNote: Long?, consumed: () -
     ) { innerPadding ->
         Box(modifier = Modifier.padding(innerPadding)) {
             when (selectedTab) {
+                tabs.lastIndex -> Box(Modifier.consumeWindowInsets(innerPadding)) {
+                    GeneratedUiScreen(onOpenNote = openNote)
+                }
                 0 -> ChatScreen()
                 1 -> SamplingPlaygroundScreen()
                 2 -> RoastMyCodeScreen()

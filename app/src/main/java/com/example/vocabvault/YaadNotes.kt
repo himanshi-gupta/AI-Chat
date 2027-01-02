@@ -149,11 +149,11 @@ internal fun parsePhoto(json: String): Extracted? {
     val text = field("text")
     if (!data.getBoolean("readable") || text.isBlank()) return null
     val unsure = items("unsure").toMutableList()
-    val date = validDate(field("date"))
+    val date = extractedNoteDate(field("date"), text)
     val amount = validAmount(data.opt("amount")?.toString().orEmpty())
     if (!data.isNull("date") && date == null) unsure.add("Date")
     if (!data.isNull("amount") && amount == null) unsure.add("Amount")
-    val actions = suggestedActions(data.getJSONArray("todos"))
+    val actions = suggestedActions(data.getJSONArray("todos"), sourceText = text)
     return Extracted(Note(kind = field("kind").replace(Regex("\\s+"), " ").takeIf { it.length <= 48 }.orEmpty(),
         title = field("title").ifBlank { "Untitled" }, text = text, date = date,
         details = parseDetails(data.optJSONArray("details")), amount = amount, reminders = actions, todos = actions.joinToString("\n") { it.title }), unsure.distinct())

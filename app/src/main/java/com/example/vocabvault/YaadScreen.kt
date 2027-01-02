@@ -190,7 +190,7 @@ internal fun YaadScreen(requestedNote: Long?, consumed: () -> Unit, vm: YaadView
                                 Text(note.title, fontWeight = FontWeight.Bold, maxLines = 2)
                                 val tasks = note.actions()
                                 if (tasks.isNotEmpty()) Text("${tasks.count { it.done }}/${tasks.size} done", style = MaterialTheme.typography.labelSmall)
-                                note.date?.let { Text(it, style = MaterialTheme.typography.bodySmall) }
+                                note.date?.let { Text(displayNoteDate(it), style = MaterialTheme.typography.bodySmall) }
                                 note.categoryLabel()?.let { category ->
                                     Surface(shape = RoundedCornerShape(12.dp), color = MaterialTheme.colorScheme.secondaryContainer) {
                                         Text(category, Modifier.padding(horizontal = 9.dp, vertical = 3.dp), style = MaterialTheme.typography.labelMedium)
@@ -371,7 +371,7 @@ private fun NoteDetails(note: Note, draft: SnapState.Review? = null, update: (Sn
             Text("Value", Modifier.weight(.58f), style = MaterialTheme.typography.labelLarge)
         }
         note.date?.let { date ->
-            DetailRow("Date", date, editable, onDate = ::pickDate,
+            DetailRow("Date", displayNoteDate(date), editable, onDate = ::pickDate,
                 remove = if (draft == null) null else ({ change(note.copy(date = null)) }))
         }
         if (showAmount) DetailRow("Amount", amount, editable, decimal = true,
